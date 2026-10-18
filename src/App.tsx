@@ -312,7 +312,8 @@ export default function App() {
             Workspace <ChevronRight size={13} />
             <span>{p?.name || "Projects"}</span>
             <span className="private-badge">
-              <LockKeyhole size={11} /> Private
+              <LockKeyhole size={11} />{" "}
+              {status.localPC ? "Local PC" : "Private"}
             </span>
           </div>
           <div className="top-actions">

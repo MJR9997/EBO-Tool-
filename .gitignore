@@ -14,3 +14,6 @@ playwright-report/
 .dev.vars
 .dev.vars.*
 wrangler.deploy.json
+
+.local-build/
+release/

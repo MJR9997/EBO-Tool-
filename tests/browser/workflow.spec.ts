@@ -28,18 +28,18 @@ test("private project, TGML design, point mapping, persistence and review export
   await expect(
     page.getByRole("heading", { name: "Design workspace", exact: true }),
   ).toBeVisible();
+  if (process.env.EBO_PLATFORM === "local")
+    await expect(page.locator(".private-badge")).toContainText("Local PC");
   await page.screenshot({ path: "/tmp/ebo-design-empty.png", fullPage: true });
   await page
     .getByRole("button", { name: "Project references", exact: true })
     .click();
   await page.getByLabel("Reference type", { exact: true }).selectOption("sop");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "sequence.pdf",
-      mimeType: "application/pdf",
-      buffer: pdfFixture(),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "sequence.pdf",
+    mimeType: "application/pdf",
+    buffer: pdfFixture(),
+  });
   await expect(page.locator(".document-text")).toContainText(
     "SOP sample engineering input.",
   );

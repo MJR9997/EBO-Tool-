@@ -14,7 +14,9 @@ export default defineConfig({
     command:
       process.env.EBO_PLATFORM === "cloudflare"
         ? "node tests/cloudflare-browser-server.mjs"
-        : "node tests/browser-server.mjs",
+        : process.env.EBO_PLATFORM === "local"
+          ? "node tests/local-browser-server.mjs"
+          : "node tests/browser-server.mjs",
     url: "http://127.0.0.1:34722",
     reuseExistingServer: false,
   },

@@ -114,6 +114,7 @@ export type Proposal = {
   questions: string[];
 };
 export type Status = {
+  localPC?: boolean;
   authenticated: boolean;
   user: { email: string } | null;
   registrationOpen: boolean;

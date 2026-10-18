@@ -2,7 +2,11 @@
 
 A private web engineering workspace for EcoStruxure Building Operation graphics, point mapping and control sequence review. Initial target: **EBO 6.0.4.90 / AS-P**. Changing the target does not establish compatibility. This is an independent engineering tool, not a Schneider product.
 
-## Run
+## Local PC (selected workflow)
+
+The user now wants the website hosted on their own Windows PC. Use the portable Windows package and double-click `START-EBO-STUDIO.cmd`, or follow [LOCAL-PC.md](LOCAL-PC.md). It includes the Node runtime and dependencies, opens the browser, and preserves projects in the per-user data directory. No Cloudflare token or EBO setup code is required for local use. Cloudflare deployment is paused.
+
+## Run from source
 
 Requires Node.js 24 or newer and npm. Use the existing checkout; no worktree is needed.
 
@@ -63,7 +67,7 @@ The assistant is disconnected when no key exists; a configured key is not labele
 
 ## Host privately
 
-The user selected **Cloudflare** after the earlier private Site could not be located. See [CLOUDFLARE.md](CLOUDFLARE.md) for the tested Worker/D1/R2 target and secure deployment prerequisites. No hosted publication has been confirmed. The original Site ID/address remain unverified and have not been modified; Render is not used.
+Cloudflare was prepared as an earlier alternative; the current user preference is **local PC hosting**. See [CLOUDFLARE.md](CLOUDFLARE.md) for the tested Worker/D1/R2 target and secure deployment prerequisites. No hosted publication has been confirmed. The original Site ID/address remain unverified and have not been modified; Render is not used.
 
 The following requirements apply to the optional standalone Node/Docker host, not the Cloudflare Worker:
 

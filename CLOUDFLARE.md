@@ -1,6 +1,6 @@
 # Cloudflare deployment
 
-Cloudflare is the user's selected host. The application runs as a **Worker**, with **D1** for account/session/project metadata and a **private R2 bucket** for uploaded references, project states and revisions. Project JSON is kept in R2 rather than D1 rows, which avoids D1's per-row size limit. The Vite frontend is served through Worker static assets on the same origin.
+Cloudflare deployment is an optional, paused alternative. The current selected workflow is [local PC hosting](LOCAL-PC.md). The application runs as a **Worker**, with **D1** for account/session/project metadata and a **private R2 bucket** for uploaded references, project states and revisions. Project JSON is kept in R2 rather than D1 rows, which avoids D1's per-row size limit. The Vite frontend is served through Worker static assets on the same origin.
 
 The old `.chatgpt.site` address has not been deployed or modified. No Render service is used. Registration at Cloudflare alone does not connect that account to this workspace.
 

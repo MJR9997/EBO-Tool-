@@ -127,6 +127,8 @@ function authLimit(req, res, next) {
 }
 app.get("/api/status", (req, res) =>
   res.json({
+    application: "ebo-engineering-studio",
+    localPC: process.env.EBO_LOCAL_PC === "1",
     authenticated: !!req.user,
     user: req.user || null,
     registrationOpen:
@@ -352,7 +354,7 @@ async function checkZip(buffer) {
   )
     throw err("Archive expands beyond the 80 MB / 3000 entry safety limit.");
 }
-async function analyzeFile(file) {
+async function analyzeFile(file, browserText) {
   const ext = path.extname(file.originalname).toLowerCase();
   const b = file.buffer;
   if (ext === ".tgml") {
@@ -454,6 +456,15 @@ async function analyzeFile(file) {
   if ([".txt", ".md"].includes(ext))
     return { format: "Text", text: b.toString("utf8").slice(0, 150000) };
   if (ext === ".pdf") {
+    if (typeof browserText === "string") {
+      if (!b.subarray(0, 5).equals(Buffer.from("%PDF-")))
+        throw err("The file is not a PDF.");
+      return {
+        format: "PDF",
+        text: browserText.slice(0, 150000),
+        note: "Text extracted in your browser from up to 50 pages. Scans require visual review.",
+      };
+    }
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const pdfTask = getDocument({
       data: new Uint8Array(b),
@@ -502,7 +513,7 @@ app.post(
     const kind = z
       .enum(["schematic", "io", "sop", "tgml", "reference"])
       .parse(req.body.kind);
-    const analysis = await analyzeFile(req.file),
+    const analysis = await analyzeFile(req.file, req.body.extractedText),
       fileId = randomUUID(),
       name = path.basename(req.file.originalname);
     const doc = {

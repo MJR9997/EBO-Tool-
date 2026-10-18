@@ -9,13 +9,15 @@
   "scripts": {
     "dev": "node server/index.mjs",
     "build": "tsc -b && vite build",
-    "start": "NODE_ENV=production node server/index.mjs",
+    "start": "node scripts/start-server.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:browser": "playwright test",
     "cf:check": "npm run build && node scripts/wrangler.mjs deploy --dry-run",
     "cf:dev": "node scripts/wrangler.mjs dev --local --port 8787 --persist-to .wrangler/state --var BOOTSTRAP_TOKEN:local-development-only",
     "cf:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local --persist-to .wrangler/state",
-    "cf:deploy": "node scripts/deploy-cloudflare.mjs"
+    "cf:deploy": "node scripts/deploy-cloudflare.mjs",
+    "local": "node scripts/start-local.mjs",
+    "package:windows": "npm run build && node scripts/package-windows.mjs"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
