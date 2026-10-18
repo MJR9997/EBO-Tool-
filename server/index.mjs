@@ -1,4 +1,5 @@
 import { credentials, editable, proposalSchema } from "../shared/schemas.mjs";
+import { mountGraphics } from "./graphics.mjs";
 import express from "express";
 import helmet from "helmet";
 import multer from "multer";
@@ -727,6 +728,7 @@ app.post(
     res.json(save(p, req.user.id, "Applied reviewed AI proposal"));
   }),
 );
+mountGraphics(app, { db, data, requireUser, load, save, localBootstrap });
 app.use("/api", (req, res) =>
   res.status(404).json({ error: "API route not found." }),
 );

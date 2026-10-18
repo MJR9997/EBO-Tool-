@@ -1,58 +1,41 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Activity,
   ArrowDownToLine,
-  ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   Blocks,
-  BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  CircleHelp,
-  ClipboardCheck,
-  Clock3,
-  FileText,
+  Copy,
+  Fan,
+  FileCode2,
   FolderOpen,
-  GitBranch,
-  Grip,
   History,
-  Layers3,
-  LayoutGrid,
+  LayoutTemplate,
   LoaderCircle,
-  LockKeyhole,
   LogOut,
-  Maximize2,
   MessageSquare,
   Plus,
   Save,
   Search,
+  Send,
   Settings2,
-  ShieldCheck,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
-  Workflow,
   X,
-  Zap,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
+import type { Instance, Project, Status, SymbolItem } from "./types";
 import type {
-  Analysis,
-  Instance,
-  Loop,
-  Point,
-  Project,
-  Proposal,
-  Report,
-  Rule,
-  Status,
-  SymbolItem,
-} from "./types";
-const CATEGORIES = [
-  "All equipment",
+  AIConfig,
+  Asset,
+  Message,
+  Slot,
+  Template,
+} from "./graphics-types";
+
+const categories = [
   "Fan",
   "Filter",
   "Damper",
@@ -63,81 +46,107 @@ const CATEGORIES = [
   "Valve",
   "Other",
 ];
-const TYPES = ["", "AI", "AO", "DI", "DO", "Network", "Software"];
 const uid = () => crypto.randomUUID();
 async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch("/api" + url, {
+  const r = await fetch("/api" + url, {
     ...options,
     headers:
       options.body instanceof FormData
         ? undefined
-        : { "Content-Type": "application/json", ...options.headers },
+        : { "Content-Type": "application/json" },
   });
-  const data = await res.json();
-  if (!res.ok) throw Error(data.error || "Request failed");
-  return data;
+  const body = await r.json();
+  if (!r.ok) throw Error(body.error || "The request could not be completed.");
+  return body;
 }
-const fmt = (n: number) =>
-  n < 1024
-    ? n + " B"
-    : n < 1024 * 1024
-      ? (n / 1024).toFixed(0) + " KB"
-      : (n / 1024 / 1024).toFixed(1) + " MB";
-const emptyPoint = (): Point => ({
-  id: uid(),
-  name: "",
-  tag: "",
-  description: "",
-  type: "",
-  units: "",
-  range: "",
-  controller: "",
-  address: "",
-  path: "",
-  signal: "",
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
 });
-const NAV = [
-  { id: "design", label: "Design workspace", icon: LayoutGrid },
-  { id: "references", label: "Project references", icon: FolderOpen },
-  { id: "library", label: "Equipment library", icon: Blocks },
-  { id: "io", label: "I/O & bindings", icon: GitBranch },
-  { id: "sequence", label: "Sequence & logic", icon: Workflow },
-  { id: "assistant", label: "Engineering assistant", icon: Sparkles },
-  { id: "validation", label: "Validate & export", icon: ClipboardCheck },
-];
+const initialTemplate = (): Template => ({
+  id: "",
+  name: "AHU",
+  slots: [],
+  connections: [],
+});
+type UploadContext = {
+  category?: string;
+  name?: string;
+  templateId?: string;
+  slotId?: string;
+};
+
 export default function App() {
-  const [status, setStatus] = useState<Status | null>(null),
-    [p, setP] = useState<Project | null>(null),
-    [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
-    [page, setPage] = useState("design"),
-    [dirty, setDirty] = useState(false),
-    [busy, setBusy] = useState(""),
-    [error, setError] = useState(""),
-    [toast, setToast] = useState(""),
-    [modal, setModal] = useState(""),
-    [revisions, setRevisions] = useState<
-      { id: number; label: string; created_at: string }[]
-    >([]),
-    [newName, setNewName] = useState("AHU engineering project");
-  const pRef = useRef(p);
-  pRef.current = p;
-  useEffect(() => {
-    window.scrollTo({ top: 0 });
-  }, [page, p?.id]);
-  const notify = (s: string) => {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [project, setProject] = useState<Project | null>(null);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [page, setPage] = useState("graphics");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [modal, setModal] = useState("");
+  const [projectName, setProjectName] = useState("My first graphic");
+  const [selected, setSelected] = useState("");
+  const [chatOpen, setChatOpen] = useState(window.innerWidth > 1000);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [ai, setAI] = useState<AIConfig>({
+    configured: false,
+    model: "gpt-4.1-mini",
+    canConfigure: false,
+  });
+  const [uploadContext, setUploadContext] = useState<UploadContext>({});
+  const [template, setTemplate] = useState<Template>(initialTemplate);
+  const [templateDirty, setTemplateDirty] = useState(false);
+  const [revisions, setRevisions] = useState<
+    { id: number; label: string; created_at: string }[]
+  >([]);
+  const ref = useRef(project);
+  ref.current = project;
+  const activeProject = useRef("");
+  activeProject.current = project?.id || "";
+  const notice = (s: string) => {
     setToast(s);
     setTimeout(() => setToast(""), 4500);
   };
-  const run = async (fn: () => Promise<unknown>, label = "Working") => {
+  const run = async (label: string, f: () => Promise<unknown>) => {
     setBusy(label);
     setError("");
     try {
-      return await fn();
+      return await f();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy("");
     }
+  };
+  const refresh = (p: Project) => {
+    setProject(p);
+    setDirty(false);
+  };
+  const save = async () => {
+    const snapshot = ref.current;
+    if (!snapshot) return;
+    const p = await api<Project>(
+      "/projects/" + snapshot.id,
+      json("PUT", snapshot),
+    );
+    if (ref.current === snapshot) refresh(p);
+    setProjects((ps) =>
+      ps.map((x) => (x.id === p.id ? { id: p.id, name: p.name } : x)),
+    );
+    return p;
+  };
+  const edit = (f: (p: Project) => void) => {
+    setProject((p) => {
+      if (!p) return p;
+      const d = structuredClone(p);
+      f(d);
+      return d;
+    });
+    setDirty(true);
   };
   useEffect(() => {
     api<Status>("/status")
@@ -145,79 +154,193 @@ export default function App() {
       .catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
+    if (status?.authenticated)
+      run("Opening your studio", async () => {
+        const [ps, library, ts, config] = await Promise.all([
+          api<{ id: string; name: string }[]>("/projects"),
+          api<Asset[]>("/graphics/library"),
+          api<Template[]>("/graphics/templates"),
+          api<AIConfig>("/graphics/ai"),
+        ]);
+        setProjects(ps);
+        setAssets(library);
+        setTemplates(ts);
+        setAI(config);
+        if (ps.length) refresh(await api<Project>("/projects/" + ps[0].id));
+      });
+  }, [status?.authenticated]);
+  useEffect(() => {
+    const id = project?.id;
+    setMessages([]);
+    setSelected("");
+    if (id)
+      api<Message[]>(`/projects/${id}/graphics/chat`)
+        .then((ms) => {
+          if (activeProject.current === id) setMessages(ms);
+        })
+        .catch((e) => setError(e.message));
+  }, [project?.id]);
+  useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty) {
+      if (dirty || templateDirty) {
         e.preventDefault();
         e.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-  const list = async () => {
-    const ps = await api<{ id: string; name: string }[]>("/projects");
-    setProjects(ps);
-    return ps;
+  }, [dirty, templateDirty]);
+  const openUpload = (context: UploadContext = {}) => {
+    setUploadContext(context);
+    setModal("symbol");
   };
-  useEffect(() => {
-    if (status?.authenticated)
-      run(async () => {
-        const ps = await list();
-        if (ps.length) setP(await api<Project>("/projects/" + ps[0].id));
-      });
-  }, [status?.authenticated]);
-  const edit = (fn: (draft: Project) => void) => {
-    setP((current) => {
-      if (!current) return current;
-      const next = structuredClone(current);
-      fn(next);
-      return next;
-    });
-    setDirty(true);
-  };
-  const save = async () => {
-    if (!pRef.current) return null;
-    const snapshot = pRef.current;
-    const saved = await api<Project>("/projects/" + snapshot.id, {
-      method: "PUT",
-      body: JSON.stringify(snapshot),
-    });
-    if (pRef.current === snapshot) {
-      setP(saved);
-      setDirty(false);
-    }
-    setProjects((ps) =>
-      ps.map((x) => (x.id === saved.id ? { id: x.id, name: saved.name } : x)),
-    );
-    return saved;
-  };
-  const refresh = (project: Project) => {
-    setP(project);
-    setDirty(false);
-  };
-  const history = () =>
-    run(async () => {
+  const attach = (asset: Asset) =>
+    run("Adding symbol", async () => {
+      if (!project) {
+        setError("Create or open a graphic first.");
+        return;
+      }
       if (dirty) await save();
-      setRevisions(await api("/projects/" + p!.id + "/revisions"));
-      setModal("history");
+      const p = await api<Project>(
+        `/projects/${project.id}/graphics/add`,
+        json("POST", { assetId: asset.id }),
+      );
+      refresh(p);
+      setSelected(p.instances.at(-1)!.id);
+      setPage("graphics");
+      notice("Symbol added to your graphic");
     });
-  const create = () =>
-    run(async () => {
-      const project = await api<Project>("/projects", {
+  const saveTemplate = async () => {
+    const t = await api<Template>(
+      "/graphics/templates" + (template.id ? "/" + template.id : ""),
+      json(template.id ? "PUT" : "POST", template),
+    );
+    setTemplate(t);
+    setTemplateDirty(false);
+    setTemplates(await api<Template[]>("/graphics/templates"));
+    notice("Template saved");
+    return t;
+  };
+  const send = async (message: string) => {
+    if (
+      templateDirty &&
+      /\b(generate|build|create|draw|make)\b/i.test(message)
+    ) {
+      setError(
+        "Save your template changes before asking the chatbot to generate it.",
+      );
+      return;
+    }
+    if (!project) {
+      setError(
+        "Create a graphic first so the chatbot has a canvas to work with.",
+      );
+      return;
+    }
+    await run("Preparing your graphic", async () => {
+      if (dirty) await save();
+      const r = await api<{
+        messages: Message[];
+        project: Project;
+        generated: boolean;
+      }>(`/projects/${project.id}/graphics/chat`, json("POST", { message }));
+      setMessages(r.messages);
+      refresh(r.project);
+      setChatOpen(true);
+      if (r.generated) {
+        setPage("graphics");
+        setSelected("");
+        notice("Graphic generated from your template");
+      }
+    });
+  };
+  const exportTGML = () =>
+    run("Preparing TGML", async () => {
+      if (!project) return;
+      if (dirty) await save();
+      const r = await fetch(`/api/projects/${project.id}/graphics/export`);
+      if (!r.ok) throw Error((await r.json()).error);
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "graphic.tgml";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
+  const snapshotTemplate = () => {
+    if (!project?.instances.length) return;
+    if (templateDirty) {
+      setError(
+        "Save your current template before creating one from this graphic.",
+      );
+      return;
+    }
+    const slots: Slot[] = project.instances.map((i) => ({
+      id: i.id,
+      label: i.tag,
+      category: project.symbols.find((s) => s.id === i.symbolId)!.category,
+      assetId: assets.some((a) => a.id === i.symbolId) ? i.symbolId : null,
+      x: i.x,
+      y: i.y,
+      width: i.width,
+      height: i.height,
+      rotation: i.rotation,
+    }));
+    setTemplate({
+      id: "",
+      name: project.name,
+      slots,
+      connections: project.connections.map((c) => ({ from: c.from, to: c.to })),
+    });
+    setTemplateDirty(true);
+    setPage("templates");
+  };
+  const saveSymbol = (file: File, name: string, cat: string, index: number) =>
+    run("Saving your symbol", async () => {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("name", name);
+      form.set("category", cat);
+      form.set("componentIndex", String(index));
+      const a = await api<Asset>("/graphics/library", {
         method: "POST",
-        body: JSON.stringify({ name: newName }),
+        body: form,
       });
-      refresh(project);
-      await list();
+      setAssets((xs) => [a, ...xs]);
       setModal("");
-      notify("Private project created");
+      notice("TGML symbol saved to your library");
+      if (uploadContext.slotId) {
+        const t = uploadContext.templateId
+          ? templates.find((t) => t.id === uploadContext.templateId)
+          : template;
+        if (t) {
+          const next = structuredClone(t);
+          const s = next.slots.find((s) => s.id === uploadContext.slotId);
+          if (s) {
+            s.assetId = a.id;
+            if (uploadContext.templateId) {
+              const saved = await api<Template>(
+                "/graphics/templates/" + next.id,
+                json("PUT", next),
+              );
+              setTemplates((ts) =>
+                ts.map((t) => (t.id === saved.id ? saved : t)),
+              );
+              if (template.id === saved.id && !templateDirty)
+                setTemplate(saved);
+            } else {
+              setTemplate(next);
+              setTemplateDirty(true);
+            }
+          }
+        }
+      }
     });
   if (!status)
     return (
       <div className="loading">
-        <LoaderCircle className="spin" />
-        <span>Opening your engineering workspace…</span>
-        {error && <p>{error}</p>}
+        <LoaderCircle className="spin" /> Opening your graphics studio…
+        {error && <p role="alert">{error}</p>}
       </div>
     );
   if (!status.authenticated)
@@ -227,489 +350,541 @@ export default function App() {
         onAuth={() => api<Status>("/status").then(setStatus)}
       />
     );
+  const headings = {
+    graphics: {
+      title: project?.name || "Graphics workspace",
+      subtitle:
+        "Build with your own TGML symbols. Arrange, connect, and export your graphic.",
+    },
+    library: {
+      title: "My symbol library",
+      subtitle:
+        "Add each component manually. Your symbols are available in every graphic.",
+    },
+    templates: {
+      title: "Graphic templates",
+      subtitle:
+        "Define your equipment once, then ask the chatbot to generate it again.",
+    },
+  };
+  const heading = headings[page as keyof typeof headings];
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <a className="brand" href="/" aria-label="EBO Studio">
-          <span className="brand-mark">
-            <Blocks size={23} />
-          </span>
+    <div className={"studio " + (chatOpen ? "with-chat" : "")}>
+      <aside className="sidebar" inert={!!busy}>
+        <a className="brand" href="/">
+          <span className="brand-mark">E</span>
           <span>
-            EBO<span className="brand-light">studio</span>
-            <small>ENGINEERING WORKSPACE</small>
+            EBO STUDIO<small>TGML graphics workspace</small>
           </span>
         </a>
-        <div className="workspace-label">
-          YOUR WORKSPACE <LockKeyhole size={12} />
-        </div>
-        <button className="project-switch" onClick={() => setModal("projects")}>
-          <span className="project-avatar">{p?.name.slice(0, 1) || "E"}</span>
-          <span>
-            <strong>{p?.name || "Select a project"}</strong>
-            <small>Private project</small>
-          </span>
-          <ChevronDown size={14} />
+        <div className="sidebar-caption">PROJECT WORKSPACE</div>
+        <label className="project-picker">
+          <FolderOpen size={17} />
+          <select
+            aria-label="Current graphic"
+            value={project?.id || ""}
+            disabled={!!busy}
+            onChange={(e) =>
+              run("Opening graphic", async () => {
+                if (dirty) await save();
+                refresh(await api<Project>("/projects/" + e.target.value));
+              })
+            }
+          >
+            <option value="" disabled>
+              Select a graphic
+            </option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="new-graphic" onClick={() => setModal("project")}>
+          <Plus size={16} /> New graphic
         </button>
-        <div className="nav-label">ENGINEER</div>
         <nav>
-          {NAV.map((n) => (
+          {[
+            { id: "graphics", label: "Graphic canvas", icon: Blocks },
+            { id: "library", label: "My symbol library", icon: FileCode2 },
+            { id: "templates", label: "Templates", icon: LayoutTemplate },
+          ].map((n) => (
             <button
               key={n.id}
-              aria-label={n.label}
-              className={"nav-item " + (page === n.id ? "active" : "")}
+              className={page === n.id ? "active" : ""}
               onClick={() => setPage(n.id)}
             >
               <n.icon size={18} />
-              <span>{n.label}</span>
-              {n.id === "assistant" && <span className="nav-new">AI</span>}
-              {n.id === page && <span className="active-dot" />}
+              {n.label}
+              {n.id === "library" && (
+                <span className="nav-count">{assets.length}</span>
+              )}
             </button>
           ))}
         </nav>
-        <div className="sidebar-bottom">
-          <div className="target-card">
-            <span>
-              <span className="pulse-dot" /> TARGET ENVIRONMENT
-            </span>
-            <strong>EBO {p?.version || "6.0.4.90"}</strong>
-            <small>
-              {p?.controller || "AS-P"} controller <span>Untested</span>
-            </small>
-            <button onClick={() => setModal("settings")}>
-              Project settings <ArrowUpRight size={13} />
-            </button>
-          </div>
-          <button className="nav-item" onClick={() => setModal("help")}>
-            <CircleHelp size={17} />
-            Getting started
+        <div className="library-progress">
+          <span className="sidebar-caption">YOUR TGML STANDARD</span>
+          <h3>
+            One component.
+            <br />A growing library.
+          </h3>
+          <p>
+            Add your fan, filter and damper symbols. Reuse your library in every
+            graphic.
+          </p>
+          <button onClick={() => openUpload()}>
+            <Plus size={16} /> Add a symbol
           </button>
-          <div className="account">
-            <span className="avatar">
-              {status.user?.email[0].toUpperCase()}
-            </span>
-            <span>
-              <strong>{status.user?.email.split("@")[0]}</strong>
-              <small>Private workspace</small>
-            </span>
-            <button
-              title="Sign out"
-              onClick={() =>
-                run(async () => {
-                  await api("/auth/logout", { method: "POST", body: "{}" });
-                  setP(null);
-                  setStatus(await api("/status"));
-                })
-              }
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
+        </div>
+        <div className="sidebar-bottom">
+          <span className="local-dot" />{" "}
+          {status.localPC ? "LOCAL PC WORKSPACE" : "PRIVATE WORKSPACE"}
+          <button
+            aria-label="Sign out"
+            disabled={!!busy}
+            onClick={() =>
+              run("Signing out", async () => {
+                if (dirty) await save();
+                await api("/auth/logout", json("POST", {}));
+                location.reload();
+              })
+            }
+          >
+            <LogOut size={17} />
+          </button>
         </div>
       </aside>
-      <div className="main-shell">
-        <header className="topbar">
-          <div className="breadcrumbs">
-            Workspace <ChevronRight size={13} />
-            <span>{p?.name || "Projects"}</span>
-            <span className="private-badge">
-              <LockKeyhole size={11} />{" "}
-              {status.localPC ? "Local PC" : "Private"}
-            </span>
-          </div>
-          <div className="top-actions">
-            <button
-              className="icon-btn mobile-projects"
-              aria-label="Projects and account"
-              onClick={() => setModal("projects")}
-            >
-              <FolderOpen size={16} />
-            </button>
-            <span className={"save-state " + (dirty ? "unsaved" : "")}>
+      <main className="main" inert={!!busy}>
+        <header className="hero">
+          <span className="eyebrow">
+            EBO STUDIO /{" "}
+            {page === "library"
+              ? "SYMBOL LIBRARY"
+              : page === "templates"
+                ? "TEMPLATES"
+                : "GRAPHICS"}
+          </span>
+          <h1>{heading.title}</h1>
+          <p>{heading.subtitle}</p>
+          <div className="hero-toolbar">
+            <span className="save-badge">
               <span />
-              {busy || (dirty ? "Unsaved changes" : "All changes saved")}
+              {dirty
+                ? "Unsaved changes"
+                : project
+                  ? "Saved on this PC"
+                  : "Local workspace"}
             </span>
-            {p && (
+            <button className="button" onClick={() => setChatOpen(!chatOpen)}>
+              <MessageSquare size={17} /> Graphics chat
+            </button>
+            {page === "graphics" ? (
               <>
                 <button
-                  className="icon-btn"
-                  title="Project revisions"
-                  onClick={history}
-                >
-                  <History size={17} />
-                </button>
-                <button
-                  className="button small"
-                  disabled={!dirty || !!busy}
+                  className="button"
+                  disabled={!project || !!busy}
                   onClick={() =>
-                    run(async () => {
+                    run("Saving graphic", async () => {
                       await save();
-                      notify("Project saved");
-                    }, "Saving")
+                      notice("Graphic saved");
+                    })
                   }
                 >
-                  <Save size={14} />
-                  Save
+                  <Save size={17} /> Save graphic
                 </button>
                 <button
-                  className="button dark small"
-                  onClick={() => setPage("validation")}
+                  className="button"
+                  disabled={!project?.instances.length || !!busy}
+                  onClick={exportTGML}
                 >
-                  <ArrowDownToLine size={14} />
-                  Export project
+                  <ArrowDownToLine size={17} /> Export TGML
                 </button>
               </>
+            ) : page === "library" ? (
+              <button className="button" onClick={() => openUpload()}>
+                <Plus size={17} /> Add TGML symbol
+              </button>
+            ) : (
+              <button
+                className="button"
+                onClick={() => {
+                  if (templateDirty) {
+                    setError("Save your current template first.");
+                    return;
+                  }
+                  setTemplate(initialTemplate());
+                }}
+              >
+                <Plus size={17} /> New template
+              </button>
             )}
           </div>
         </header>
         {error && (
           <div className="error-banner" role="alert">
             {error}
-            <button onClick={() => setError("")} aria-label="Dismiss error">
-              <X size={16} />
+            <button aria-label="Dismiss error" onClick={() => setError("")}>
+              <X size={18} />
             </button>
           </div>
         )}
-        {!p ? (
-          <main className="welcome">
-            <span className="eyebrow">YOUR ENGINEERING WORKSPACE</span>
-            <h1>
-              From reference to
-              <br />
-              reviewed design.
-            </h1>
-            <p>
-              Create a private project to bring your TGML library, drawings,
-              points and operating sequence together.
-            </p>
-            <button className="button primary" onClick={() => setModal("new")}>
-              <Plus size={16} />
-              Create first project
-            </button>
-            <div className="welcome-features">
-              <div>
-                <Blocks />
-                Authentic TGML components
+        <div className="stats-grid">
+          <Stat
+            label="LIBRARY SYMBOLS"
+            value={assets.length}
+            text="Your manually added TGML components"
+            color="blue"
+          />
+          <Stat
+            label="ON THE CANVAS"
+            value={project?.instances.length || 0}
+            text="Components in this graphic"
+            color="green"
+          />
+          <Stat
+            label="SAVED TEMPLATES"
+            value={templates.length}
+            text="Your reusable equipment layouts"
+            color="orange"
+          />
+          <Stat
+            label="SYMBOLS NEEDED"
+            value={templates.reduce(
+              (n, t) =>
+                n +
+                t.slots.filter(
+                  (s) =>
+                    !assets.some(
+                      (a) => a.id === s.assetId && a.category === s.category,
+                    ),
+                ).length,
+              0,
+            )}
+            text="Template items awaiting your TGML"
+            color="purple"
+          />
+        </div>
+        <div className="workspace-notice">
+          <CheckCircle2 size={19} />
+          <span>
+            Graphics only. Build your library with real TGML symbols; the
+            chatbot uses the templates you define.
+          </span>
+        </div>
+        {page === "graphics" &&
+          (!project ? (
+            <section className="welcome panel">
+              <div className="welcome-icon">
+                <Blocks size={42} />
               </div>
-              <div>
-                <GitBranch />
-                Independent point mappings
+              <h2>Start with your first graphic.</h2>
+              <p>
+                Add a fan symbol, then build the full library at your own pace.
+                <br />
+                Your AHU and other equipment layouts become reusable templates.
+              </p>
+              <button
+                className="button primary"
+                onClick={() => setModal("project")}
+              >
+                <Plus size={18} /> Create first graphic
+              </button>
+              <div className="welcome-steps">
+                <span>
+                  <b>01</b> Add TGML symbols
+                </span>
+                <ArrowRight size={18} />
+                <span>
+                  <b>02</b> Define a template
+                </span>
+                <ArrowRight size={18} />
+                <span>
+                  <b>03</b> Generate & export
+                </span>
               </div>
-              <div>
-                <ShieldCheck />
-                Transparent validation
-              </div>
-            </div>
-          </main>
-        ) : (
-          <>
-            <main className={"content page-" + page} inert={!!busy}>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">
-                    {page === "design"
-                      ? "PROJECT / ENGINEERING CANVAS"
-                      : "PROJECT / " +
-                        NAV.find((n) => n.id === page)?.label.toUpperCase()}
+            </section>
+          ) : (
+            <>
+              <section className="canvas-panel panel">
+                <div className="section-heading">
+                  <div>
+                    <h2>Graphic canvas</h2>
+                    <p>
+                      Place your equipment, adjust the layout, and connect the
+                      components.
+                    </p>
                   </div>
-                  <h1>{NAV.find((n) => n.id === page)?.label}</h1>
-                  <p>
-                    {
-                      {
-                        design:
-                          "Build with your equipment. Connect with confidence.",
-                        references:
-                          "One source of truth for drawings, points and operating requirements.",
-                        library:
-                          "Your authentic TGML components, ready for reuse.",
-                        io: "Preserve point names. Map every device independently.",
-                        sequence:
-                          "Turn operating requirements into a reviewable control design.",
-                        assistant:
-                          "Ask about your project. Review every proposed change.",
-                        validation:
-                          "Know what is generated, what is checked and what remains.",
-                      }[page]
-                    }
-                  </p>
-                </div>
-                <div className="heading-actions">
-                  {page === "design" ? (
-                    <>
-                      <button
-                        className="button"
-                        onClick={() => setPage("references")}
-                      >
-                        <Upload size={15} />
-                        Add references
-                      </button>
-                      <button
-                        className="button primary"
-                        onClick={() => setPage("library")}
-                      >
-                        <Plus size={16} />
-                        Add equipment
-                      </button>
-                    </>
-                  ) : page === "references" ? (
-                    <span className="badge">
-                      <LockKeyhole size={12} />
-                      Authenticated storage
-                    </span>
-                  ) : page === "library" ? (
+                  <div className="tool-group">
                     <button
-                      className="button primary"
-                      onClick={() => setPage("references")}
+                      className="button small"
+                      onClick={() => setPage("library")}
                     >
-                      <Upload size={15} />
-                      Import TGML
+                      <Plus size={16} /> Add from library
                     </button>
-                  ) : (
-                    <span className="badge">
-                      <ShieldCheck size={13} />
-                      Engineering review required
-                    </span>
-                  )}
+                    <button
+                      className="icon-button"
+                      aria-label="Graphic history"
+                      disabled={!!busy}
+                      onClick={() =>
+                        run("Loading history", async () => {
+                          if (dirty) await save();
+                          setRevisions(
+                            await api(`/projects/${project.id}/revisions`),
+                          );
+                          setModal("history");
+                        })
+                      }
+                    >
+                      <History size={20} />
+                    </button>
+                  </div>
                 </div>
+                <div className="canvas-tools">
+                  <button className="button small" onClick={() => openUpload()}>
+                    <Upload size={15} /> New TGML symbol
+                  </button>
+                  <button
+                    className="button small"
+                    disabled={!project.instances.length}
+                    onClick={snapshotTemplate}
+                  >
+                    <LayoutTemplate size={16} /> Save canvas as template
+                  </button>
+                </div>
+                <Canvas
+                  project={project}
+                  selected={selected}
+                  setSelected={setSelected}
+                  edit={edit}
+                  openLibrary={() => setPage("library")}
+                />
+                <div className="canvas-footer">
+                  <span>
+                    <span className="status-dot" />
+                    {project.instances.length} components ·{" "}
+                    {project.connections.length} connections
+                  </span>
+                  <span>
+                    {dirty ? "Unsaved changes" : "Saved on this PC"} · 1600 ×
+                    1000
+                  </span>
+                </div>
+              </section>
+              {selected && (
+                <Inspector
+                  project={project}
+                  selected={selected}
+                  edit={edit}
+                  close={() => setSelected("")}
+                />
+              )}
+              <div className="design-note">
+                <FileCode2 size={19} />
+                <p>
+                  Static preview. Original component XML, scripts and bindings
+                  are retained in TGML export. Check animation and dependencies
+                  in EBO Graphics Editor.
+                </p>
               </div>
-              {page === "design" && (
-                <Design p={p} edit={edit} navigate={setPage} />
-              )}
-              {page === "references" && (
-                <References
-                  p={p}
-                  refresh={refresh}
-                  save={save}
-                  dirty={dirty}
-                  run={run}
-                  notify={notify}
-                  edit={edit}
-                  navigate={setPage}
-                />
-              )}
-              {page === "library" && (
-                <Library
-                  p={p}
-                  edit={edit}
-                  navigate={setPage}
-                  run={run}
-                  refresh={refresh}
-                  save={save}
-                  dirty={dirty}
-                />
-              )}
-              {page === "io" && (
-                <IOPage p={p} edit={edit} navigate={setPage} run={run} />
-              )}
-              {page === "sequence" && <Sequence p={p} edit={edit} />}
-              {page === "assistant" && (
-                <Assistant
-                  p={p}
-                  status={status}
-                  save={save}
-                  dirty={dirty}
-                  run={run}
-                  refresh={refresh}
-                />
-              )}
-              {page === "validation" && (
-                <Validation p={p} save={save} dirty={dirty} run={run} />
-              )}
-            </main>
-            <footer className="footer">
-              <span>
-                <span className="pulse-dot" /> PRIVATE ENGINEERING WORKSPACE
-              </span>
-              <span>
-                Target EBO {p.version} · {p.controller}
-                <span className="divider">|</span> EBO import & commissioning
-                pending
-              </span>
-            </footer>
-          </>
+            </>
+          ))}
+        {page === "library" && (
+          <Library
+            assets={assets}
+            add={attach}
+            upload={openUpload}
+            remove={(a) => {
+              setUploadContext({ name: a.id });
+              setModal("delete-symbol");
+            }}
+            busy={!!busy}
+          />
         )}
-      </div>
+        {page === "templates" && (
+          <TemplateEditor
+            assets={assets}
+            templates={templates}
+            template={template}
+            dirty={templateDirty}
+            setTemplate={(t) => {
+              setTemplate(t);
+              setTemplateDirty(true);
+            }}
+            select={(t) => {
+              if (templateDirty) {
+                setError(
+                  "Save your current template before opening another one.",
+                );
+                return;
+              }
+              setTemplate(t);
+            }}
+            save={() => run("Saving template", saveTemplate)}
+            generate={async () => {
+              if (templateDirty) {
+                setError("Save the template before generating it.");
+                return;
+              }
+              await send("Generate " + template.name);
+            }}
+            upload={openUpload}
+            remove={() => setModal("delete-template")}
+            busy={!!busy}
+            hasProject={!!project}
+          />
+        )}
+      </main>
+      {chatOpen && (
+        <Chat
+          assets={assets}
+          messages={messages}
+          busy={!!busy}
+          enabled={!!project}
+          ai={ai}
+          templates={templates}
+          send={send}
+          settings={() => setModal("ai")}
+          close={() => setChatOpen(false)}
+          openTemplates={() => setPage("templates")}
+          upload={openUpload}
+        />
+      )}
+      {busy && (
+        <div className="busy-indicator" role="status">
+          <LoaderCircle size={17} className="spin" />
+          {busy}
+        </div>
+      )}
       {toast && (
         <div className="toast" role="status">
-          <CheckCircle2 size={17} />
+          <CheckCircle2 size={18} />
           {toast}
         </div>
       )}
       {modal && (
-        <div className="modal-backdrop" onClick={() => setModal("")}>
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop" onClick={() => !busy && setModal("")}>
+          <div
+            className={"modal " + (modal === "symbol" ? "symbol-modal" : "")}
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              modal === "symbol"
+                ? "Add TGML symbol"
+                : modal === "ai"
+                  ? "Chat settings"
+                  : "Graphics dialog"
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
-              className="modal-close icon-btn"
-              onClick={() => setModal("")}
+              className="modal-close icon-button"
               aria-label="Close dialog"
+              disabled={!!busy}
+              onClick={() => setModal("")}
             >
-              <X size={19} />
+              <X size={21} />
             </button>
-            {modal === "new" && (
+            {modal === "project" && (
               <>
-                <span className="eyebrow">PRIVATE BY DEFAULT</span>
-                <h2>Create a project</h2>
-                <p>
-                  Start with your actual references. No sample equipment or
-                  assumed I/O is added.
-                </p>
-                <label>
-                  Project name
-                  <input
-                    autoFocus
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </label>
-                <button
-                  className="button primary"
-                  disabled={!!busy || !newName.trim()}
-                  onClick={create}
-                >
-                  Create project <ArrowRight size={15} />
-                </button>
-              </>
-            )}
-            {modal === "projects" && (
-              <>
-                <h2>Your projects</h2>
-                <div className="project-list">
-                  {projects.map((x) => (
-                    <button
-                      key={x.id}
-                      onClick={() =>
-                        run(async () => {
-                          if (dirty) await save();
-                          refresh(await api("/projects/" + x.id));
-                          setModal("");
-                        })
-                      }
-                    >
-                      <FolderOpen size={20} />
-                      <span>{x.name}</span>
-                      {x.id === p?.id && <Check size={15} />}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  className="button primary"
-                  onClick={() => setModal("new")}
-                >
-                  <Plus size={15} />
-                  New project
-                </button>
-                {p && (
-                  <button
-                    className="button project-menu-settings"
-                    onClick={() => setModal("settings")}
-                  >
-                    <Settings2 size={14} />
-                    Project settings
-                  </button>
-                )}
-                <button
-                  className="text-button project-menu-logout"
-                  onClick={() =>
-                    run(async () => {
+                <span className="eyebrow">YOUR NEXT GRAPHIC</span>
+                <h2>Create a graphic</h2>
+                <p>Your symbol library is shared across all your graphics.</p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    run("Creating graphic", async () => {
                       if (dirty) await save();
-                      await api("/auth/logout", { method: "POST", body: "{}" });
-                      setP(null);
+                      refresh(
+                        await api<Project>(
+                          "/projects",
+                          json("POST", { name: projectName }),
+                        ),
+                      );
+                      setProjects(await api("/projects"));
+                      setPage("graphics");
                       setModal("");
-                      setStatus(await api("/status"));
-                    })
-                  }
+                    });
+                  }}
                 >
-                  <LogOut size={14} />
-                  Save and sign out
-                </button>
+                  <label>
+                    Graphic name
+                    <input
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      required
+                      maxLength={120}
+                      autoFocus
+                    />
+                  </label>
+                  <button className="button primary" disabled={!!busy}>
+                    Create graphic <ArrowRight size={17} />
+                  </button>
+                </form>
               </>
             )}
-            {modal === "settings" && p && (
-              <>
-                <span className="eyebrow">TARGET CONFIGURATION</span>
-                <h2>Project settings</h2>
-                <label>
-                  Project name
-                  <input
-                    value={p.name}
-                    onChange={(e) =>
-                      edit((d) => {
-                        d.name = e.target.value;
-                      })
-                    }
-                  />
-                </label>
-                <div className="form-grid">
-                  <label>
-                    EBO version
-                    <input
-                      value={p.version}
-                      onChange={(e) =>
-                        edit((d) => {
-                          d.version = e.target.value;
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Controller
-                    <input
-                      value={p.controller}
-                      onChange={(e) =>
-                        edit((d) => {
-                          d.controller = e.target.value;
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-                <div className="notice amber">
-                  Changing the target does not establish compatibility. No EBO
-                  import or compilation has been tested.
-                </div>
-                <button
-                  className="button primary"
-                  onClick={() =>
-                    run(async () => {
-                      await save();
-                      setModal("");
-                    })
-                  }
-                >
-                  Save settings
-                </button>
-              </>
+            {modal === "symbol" && (
+              <SymbolForm
+                context={uploadContext}
+                busy={!!busy}
+                submit={saveSymbol}
+              />
+            )}
+            {modal === "ai" && (
+              <AISettings
+                config={ai}
+                busy={!!busy}
+                save={(key, model) =>
+                  run("Saving AI settings", async () => {
+                    setAI(
+                      await api(
+                        "/graphics/ai",
+                        json("POST", { apiKey: key, model }),
+                      ),
+                    );
+                    setModal("");
+                    notice(
+                      "AI key saved. The next chat request will verify it.",
+                    );
+                  })
+                }
+                remove={() =>
+                  run("Removing saved key", async () => {
+                    setAI(await api("/graphics/ai", json("DELETE", {})));
+                    notice(
+                      "Saved key removed; an environment key may still apply.",
+                    );
+                  })
+                }
+              />
             )}
             {modal === "history" && (
               <>
-                <h2>Project revisions</h2>
+                <h2>Graphic history</h2>
                 <p>
-                  Restore a saved design. Current files remain stored; design
-                  state is versioned.
+                  Restore an earlier canvas. Your library and templates stay
+                  available.
                 </p>
                 <div className="revision-list">
                   {revisions.map((r) => (
                     <div key={r.id}>
-                      <Clock3 size={16} />
                       <span>
                         <strong>{r.label}</strong>
                         <small>{new Date(r.created_at).toLocaleString()}</small>
                       </span>
                       <button
                         className="button small"
+                        disabled={!!busy}
                         onClick={() =>
-                          run(async () => {
+                          run("Restoring graphic", async () => {
                             refresh(
                               await api(
-                                "/projects/" +
-                                  p!.id +
-                                  "/revisions/" +
-                                  r.id +
-                                  "/restore",
-                                { method: "POST", body: "{}" },
+                                `/projects/${project!.id}/revisions/${r.id}/restore`,
+                                json("POST", {}),
                               ),
                             );
                             setModal("");
-                            notify("Revision restored");
+                            notice("Graphic restored");
                           })
                         }
                       >
@@ -720,90 +895,130 @@ export default function App() {
                 </div>
               </>
             )}
-            {modal === "help" && (
+            {modal === "delete-symbol" && (
               <>
-                <span className="eyebrow">A TRACEABLE WORKFLOW</span>
-                <h2>Start with your references</h2>
-                <ol className="help-list">
-                  <li>
-                    Upload TGML equipment exports, your schematic, I/O list and
-                    SOP.
-                  </li>
-                  <li>
-                    Review the schematic interpretation and choose actual symbol
-                    variants.
-                  </li>
-                  <li>
-                    Arrange the selected equipment and map its instance-specific
-                    bindings.
-                  </li>
-                  <li>
-                    Edit the operating sequence, rules and PID loops. Resolve
-                    open questions.
-                  </li>
-                  <li>
-                    Export a review package, then validate graphics and
-                    implement the block plan in EBO.
-                  </li>
-                </ol>
-                <div className="notice">
-                  Browser previews are static approximations of imported TGML
-                  geometry. Original component XML is preserved for export. AUT
-                  compilation and EBO runtime validation are not available.
-                </div>
+                <h2>Remove this library symbol?</h2>
+                <p>
+                  Existing canvas copies are kept. Templates using this symbol
+                  will need a replacement.
+                </p>
+                <button
+                  className="button danger"
+                  disabled={!!busy}
+                  onClick={() =>
+                    run("Removing symbol", async () => {
+                      await api(
+                        "/graphics/library/" + uploadContext.name,
+                        json("DELETE", {}),
+                      );
+                      setAssets((as) =>
+                        as.filter((a) => a.id !== uploadContext.name),
+                      );
+                      setModal("");
+                    })
+                  }
+                >
+                  Remove symbol
+                </button>
               </>
             )}
-          </section>
+            {modal === "delete-template" && (
+              <>
+                <h2>Delete {template.name}?</h2>
+                <p>Your existing graphic and library symbols are kept.</p>
+                <button
+                  className="button danger"
+                  disabled={!!busy}
+                  onClick={() =>
+                    run("Deleting template", async () => {
+                      await api(
+                        "/graphics/templates/" + template.id,
+                        json("DELETE", {}),
+                      );
+                      setTemplates((ts) =>
+                        ts.filter((t) => t.id !== template.id),
+                      );
+                      setTemplate(initialTemplate());
+                      setTemplateDirty(false);
+                      setModal("");
+                    })
+                  }
+                >
+                  Delete template
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>
   );
 }
-type Edit = (fn: (p: Project) => void) => void;
-type Run = (fn: () => Promise<unknown>, label?: string) => Promise<unknown>;
+function Stat({
+  label,
+  value,
+  text,
+  color,
+}: {
+  label: string;
+  value: number;
+  text: string;
+  color: string;
+}) {
+  return (
+    <article className={"stat-card " + color}>
+      <h3>{label}</h3>
+      <strong>{value}</strong>
+      <p>{text}</p>
+    </article>
+  );
+}
 function Auth({ status, onAuth }: { status: Status; onAuth: () => void }) {
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
-    [setupCode, setSetupCode] = useState(""),
+    [code, setCode] = useState(""),
     [register, setRegister] = useState(status.registrationOpen),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
-    <div className="auth-page">
-      <div className="auth-brand">
-        <Blocks /> EBO<span>studio</span>
-      </div>
+    <div className="auth">
       <div className="auth-story">
-        <span className="eyebrow">ENGINEER WITH CLARITY</span>
+        <span className="auth-logo">
+          <span>E</span> EBO STUDIO
+        </span>
+        <span className="eyebrow">YOUR GRAPHICS, BUILT YOUR WAY</span>
         <h1>
-          Every component.
+          Start with a symbol.
           <br />
-          Every connection.
-          <br />
-          <em>One workspace.</em>
+          Build your standard.
         </h1>
         <p>
-          A private engineering studio for EcoStruxure Building Operation
-          graphics, points and control sequences.
+          A focused workspace for your TGML library and reusable equipment
+          graphics.
         </p>
-        <div className="auth-lines">
-          <Workflow size={180} />
+        <div className="auth-diagram">
+          <div>
+            <Fan size={48} />
+            <small>Your TGML symbol</small>
+          </div>
+          <ArrowRight />
+          <div>
+            <LayoutTemplate size={48} />
+            <small>Your AHU template</small>
+          </div>
         </div>
-        <small>
-          Independent engineering tool. Not affiliated with Schneider Electric.
-        </small>
       </div>
       <form
-        className="auth-card"
+        className="auth-form"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
           setError("");
           try {
-            await api("/auth/" + (register ? "register" : "login"), {
-              method: "POST",
-              body: JSON.stringify({ email, password, setupCode }),
-            });
+            await api(
+              register ? "/auth/register" : "/auth/login",
+              json("POST", { email, password, setupCode: code }),
+            );
             onAuth();
           } catch (e) {
             setError((e as Error).message);
@@ -812,61 +1027,55 @@ function Auth({ status, onAuth }: { status: Status; onAuth: () => void }) {
           }
         }}
       >
-        <span className="auth-lock">
-          <LockKeyhole size={23} />
-        </span>
-        <span className="eyebrow">PRIVATE WORKSPACE</span>
-        <h2>{register ? "Create your account" : "Welcome back"}</h2>
+        <span className="eyebrow">PRIVATE GRAPHICS WORKSPACE</span>
+        <h2>{register ? "Make it yours" : "Welcome back"}</h2>
         <p>
           {register
-            ? "The first account secures this workspace. Registration closes automatically."
-            : "Sign in to continue your engineering project."}
+            ? "Create your account. Your symbols and graphics are saved on this PC."
+            : "Sign in to your graphics and symbol library."}
         </p>
+        {error && (
+          <div className="form-error" role="alert">
+            {error}
+          </div>
+        )}
         <label>
           Email address
           <input
             type="email"
-            required
             autoComplete="email"
-            placeholder="you@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            required
           />
         </label>
         <label>
           Password
           <input
             type="password"
-            required
             minLength={12}
             autoComplete={register ? "new-password" : "current-password"}
-            placeholder="At least 12 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            required
           />
         </label>
+        {register && <small>Use at least 12 characters.</small>}
         {register && status.bootstrapRequired && (
           <label>
             Workspace setup code
             <input
               type="password"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
               required
-              value={setupCode}
-              onChange={(e) => setSetupCode(e.target.value)}
-              autoComplete="off"
-              placeholder="Provided by your workspace administrator"
             />
           </label>
         )}
-        {error && (
-          <div className="notice amber" role="alert">
-            {error}
-          </div>
-        )}
         <button className="button primary" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={17} /> : null}
+          {busy ? <LoaderCircle className="spin" size={16} /> : null}
           {register ? "Create private account" : "Sign in"}
-          <ArrowRight size={17} />
+          <ArrowRight size={18} />
         </button>
         {status.registrationOpen && (
           <button
@@ -879,2762 +1088,1312 @@ function Auth({ status, onAuth }: { status: Status; onAuth: () => void }) {
               : "Create an account"}
           </button>
         )}
-        <small>
-          <ShieldCheck size={13} /> Projects and references are stored on the
-          server.
-        </small>
       </form>
     </div>
   );
 }
-function SourceCards({
-  p,
-  navigate,
+function SymbolForm({
+  context,
+  busy,
+  submit,
 }: {
-  p: Project;
-  navigate: (s: string) => void;
+  context: UploadContext;
+  busy: boolean;
+  submit: (file: File, name: string, category: string, index: number) => void;
 }) {
-  return (
-    <div className="source-cards">
-      {[
-        {
-          kind: "schematic",
-          title: "Schematic",
-          detail: "Equipment & physical layout",
-          icon: Layers3,
-        },
-        {
-          kind: "io",
-          title: "I/O schedule",
-          detail: "Point names & signal mapping",
-          icon: GitBranch,
-        },
-        {
-          kind: "sop",
-          title: "Operating sequence",
-          detail: "Behavior, interlocks & control",
-          icon: FileText,
-        },
-      ].map((c, i) => {
-        const docs = p.documents.filter((d) => d.kind === c.kind);
-        return (
-          <button
-            className="source-card"
-            key={c.kind}
-            onClick={() => navigate("references")}
-          >
-            <div className={"source-icon tone-" + i}>
-              <c.icon size={20} />
-            </div>
-            <div>
-              <strong>{c.title}</strong>
-              <small>{docs.length ? docs[0].name : c.detail}</small>
-            </div>
-            <span className={"source-status " + (docs.length ? "ready" : "")}>
-              {docs.length ? (
-                <>
-                  <Check size={12} />
-                  Uploaded
-                </>
-              ) : (
-                <>
-                  Add file <Plus size={12} />
-                </>
-              )}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-function SymbolPreview({ p, s }: { p: Project; s: SymbolItem }) {
-  return (
-    <img
-      src={`/api/projects/${p.id}/symbols/${s.id}/preview`}
-      alt={`Static preview of ${s.name}`}
-      draggable={false}
-    />
-  );
-}
-function addInstance(d: Project, s: SymbolItem, tag?: string) {
-  const count =
-    d.instances.filter(
-      (i) =>
-        d.symbols.find((x) => x.id === i.symbolId)?.category === s.category,
-    ).length + 1;
-  d.instances.push({
-    id: uid(),
-    symbolId: s.id,
-    tag: tag || `${s.category.toUpperCase()}-${String(count).padStart(2, "0")}`,
-    x: 100 + (d.instances.length % 5) * 240,
-    y: 150 + (Math.floor(d.instances.length / 5) % 4) * 220,
-    width: Math.min(220, Math.max(60, s.width)),
-    height: Math.min(160, Math.max(50, s.height)),
-    rotation: 0,
-    mappings: {},
-    expectedTypes: {},
-  });
-}
-function Design({
-  p,
-  edit,
-  navigate,
-}: {
-  p: Project;
-  edit: Edit;
-  navigate: (s: string) => void;
-}) {
-  const [selected, setSelected] = useState(""),
-    [category, setCategory] = useState("All equipment"),
-    [search, setSearch] = useState(""),
-    [zoom, setZoom] = useState(70),
-    [tab, setTab] = useState("layout");
-  const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<{
-    id: string;
-    startX: number;
-    startY: number;
-    x: number;
-    y: number;
-    resize: boolean;
-  } | null>(null);
-  const inst = p.instances.find((i) => i.id === selected),
-    symbol = p.symbols.find((s) => s.id === inst?.symbolId);
-  const filtered = p.symbols.filter(
-    (s) =>
-      (category === "All equipment" || s.category === category) &&
-      s.name.toLowerCase().includes(search.toLowerCase()),
-  );
-  const move = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d || !svgRef.current) return;
-    const rect = svgRef.current.getBoundingClientRect(),
-      dx = ((e.clientX - d.startX) * 1600) / rect.width,
-      dy = ((e.clientY - d.startY) * 1000) / rect.height;
-    edit((p) => {
-      const i = p.instances.find((i) => i.id === d.id)!;
-      if (d.resize) {
-        i.width = Math.max(20, Math.min(1000, d.x + dx));
-        i.height = Math.max(20, Math.min(800, d.y + dy));
-      } else {
-        i.x = Math.max(0, Math.min(1500, d.x + dx));
-        i.y = Math.max(0, Math.min(900, d.y + dy));
-      }
-    });
+  const [name, setName] = useState(context.name || ""),
+    [cat, setCat] = useState(context.category || "Fan"),
+    [file, setFile] = useState<File | null>(null),
+    [items, setItems] = useState<SymbolItem[]>([]),
+    [index, setIndex] = useState(""),
+    [error, setError] = useState(""),
+    [checking, setChecking] = useState(false);
+  const version = useRef(0);
+  const inspect = async (f: File) => {
+    const request = ++version.current;
+    setFile(f);
+    setItems([]);
+    setIndex("");
+    setError("");
+    setChecking(true);
+    try {
+      const form = new FormData();
+      form.set("file", f);
+      const symbols = await api<SymbolItem[]>("/graphics/inspect", {
+        method: "POST",
+        body: form,
+      });
+      if (version.current !== request) return;
+      setItems(symbols);
+      if (symbols.length === 1) setIndex("0");
+    } catch (e) {
+      if (version.current === request) setError((e as Error).message);
+    } finally {
+      if (version.current === request) setChecking(false);
+    }
   };
-  const start = (e: React.PointerEvent, i: Instance, resize = false) => {
-    e.stopPropagation();
-    setSelected(i.id);
-    drag.current = {
-      id: i.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      x: resize ? i.width : i.x,
-      y: resize ? i.height : i.y,
-      resize,
-    };
-    svgRef.current?.setPointerCapture(e.pointerId);
-  };
-  const remove = () =>
-    edit((d) => {
-      if (!inst) return;
-      const points = new Set(
-        d.points.filter((pt) => pt.tag === inst.tag).map((pt) => pt.id),
-      );
-      d.instances = d.instances.filter((i) => i.id !== inst.id);
-      d.connections = d.connections.filter(
-        (c) => c.from !== inst.id && c.to !== inst.id,
-      );
-      d.points = d.points.filter((pt) => !points.has(pt.id));
-      d.rules = d.rules.filter(
-        (r) => !points.has(r.input) && !points.has(r.output),
-      );
-      d.loops = d.loops.filter(
-        (l) => !points.has(l.pv) && !points.has(l.actuator),
-      );
-      d.sequenceApproved = false;
-    });
   return (
     <>
-      <SourceCards p={p} navigate={navigate} />
-      <div className="design-card">
-        <div className="design-toolbar">
-          <div className="segmented">
-            <button
-              className={tab === "layout" ? "selected" : ""}
-              onClick={() => setTab("layout")}
-            >
-              <LayoutGrid size={14} />
-              Graphic layout
-            </button>
-            <button
-              className={tab === "connections" ? "selected" : ""}
-              onClick={() => setTab("connections")}
-            >
-              <GitBranch size={14} />
-              Connections <span>{p.connections.length}</span>
-            </button>
-          </div>
-          <div className="toolbar-right">
-            <span className="tiny-dot" /> {p.instances.length} equipment{" "}
-            <span className="toolbar-separator" />
-            <button
-              className="text-button"
-              disabled={!p.instances.length}
-              onClick={() =>
-                edit((d) => {
-                  const columns = Math.max(
-                    1,
-                    Math.ceil(Math.sqrt(d.instances.length * 1.6)),
-                  );
-                  const rows = Math.ceil(d.instances.length / columns);
-                  const cellWidth = 1480 / columns;
-                  const cellHeight = 820 / rows;
-                  d.instances.forEach((i, n) => {
-                    i.x = 60 + (n % columns) * cellWidth;
-                    i.y = 90 + Math.floor(n / columns) * cellHeight;
-                    i.width = Math.max(20, Math.min(i.width, cellWidth - 30));
-                    i.height = Math.max(
-                      20,
-                      Math.min(i.height, cellHeight - 35),
-                    );
-                  });
-                })
-              }
-            >
-              <Workflow size={14} />
-              Auto arrange
-            </button>
-          </div>
-        </div>
-        <div className="design-body">
-          <aside className="equipment-rail">
-            <div className="panel-title">
-              <strong>Equipment library</strong>
-              <span>{p.symbols.length}</span>
-            </div>
-            <div className="search-field">
-              <Search size={14} />
-              <input
-                placeholder="Search components…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+      <span className="eyebrow">GROW YOUR OWN LIBRARY</span>
+      <h2>Add a TGML symbol</h2>
+      <p>
+        You provide the symbol. Choose its name, category and component
+        manually.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (file && index !== "") submit(file, name, cat, Number(index));
+        }}
+      >
+        <div className="form-grid">
+          <label>
+            Symbol name
+            <input
+              placeholder="e.g. Supply fan — my standard"
+              value={name}
+              maxLength={100}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            Category
             <select
-              aria-label="Equipment category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              value={cat}
+              disabled={!!context.slotId}
+              onChange={(e) => setCat(e.target.value)}
             >
-              {CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
-            <div className="rail-library">
-              {filtered.length ? (
-                filtered.map((s) => (
-                  <button
-                    className="mini-symbol"
-                    key={s.id}
-                    onClick={() => edit((d) => addInstance(d, s))}
-                  >
-                    <div>
-                      <SymbolPreview p={p} s={s} />
-                    </div>
-                    <span>
-                      <strong>{s.name}</strong>
-                      <small>
-                        {s.category} · {s.bindings.length} bindings
-                      </small>
-                    </span>
-                    <Plus size={14} />
-                  </button>
-                ))
-              ) : (
-                <div className="rail-empty">
-                  <Blocks size={31} />
-                  <strong>Your library starts here</strong>
-                  <p>
-                    Upload your TGML exports to use authentic equipment symbols.
-                  </p>
-                  <button
-                    className="button small"
-                    onClick={() => navigate("references")}
-                  >
-                    <Upload size={13} />
-                    Import TGML
-                  </button>
-                </div>
-              )}
-            </div>
-            <div className="rail-foot">
-              <ShieldCheck size={14} />
-              <span>
-                Original components.
-                <br />
-                Independent instances.
-              </span>
-            </div>
-          </aside>
-          <section className="canvas-area">
-            <div className="canvas-meta">
-              <span>
-                <span className="green-dot" /> {p.name}
-              </span>
-              <span>1600 × 1000</span>
-            </div>
-            {tab === "layout" ? (
-              <div className="canvas-scroll">
-                <div
-                  className="artboard"
-                  style={{
-                    width: Math.max(620, (1600 * zoom) / 100),
-                    height: Math.max(387.5, (1000 * zoom) / 100),
-                  }}
-                >
-                  <svg
-                    ref={svgRef}
-                    viewBox="0 0 1600 1000"
-                    onPointerMove={move}
-                    onPointerUp={() => {
-                      drag.current = null;
-                    }}
-                    onPointerCancel={() => {
-                      drag.current = null;
-                    }}
-                    onPointerDown={() => setSelected("")}
-                  >
-                    <defs>
-                      <pattern
-                        id="grid"
-                        width="25"
-                        height="25"
-                        patternUnits="userSpaceOnUse"
-                      >
-                        <circle cx="1" cy="1" r="1" fill="#d4dedb" />
-                      </pattern>
-                    </defs>
-                    <rect width="1600" height="1000" fill="url(#grid)" />
-                    {p.connections.map((c) => {
-                      const a = p.instances.find((i) => i.id === c.from),
-                        b = p.instances.find((i) => i.id === c.to);
-                      return a && b ? (
-                        <line
-                          key={c.id}
-                          x1={a.x + a.width / 2}
-                          y1={a.y + a.height / 2}
-                          x2={b.x + b.width / 2}
-                          y2={b.y + b.height / 2}
-                          stroke="#849d97"
-                          strokeWidth="4"
-                        />
-                      ) : null;
-                    })}
-                    {p.instances.map((i) => {
-                      const s = p.symbols.find((s) => s.id === i.symbolId);
-                      return s ? (
-                        <g
-                          key={i.id}
-                          className="canvas-instance"
-                          transform={`translate(${i.x} ${i.y})`}
-                          onPointerDown={(e) => start(e, i)}
-                        >
-                          <rect
-                            x="-8"
-                            y="-8"
-                            width={i.width + 16}
-                            height={i.height + 16}
-                            fill="transparent"
-                            stroke={
-                              selected === i.id ? "#218270" : "transparent"
-                            }
-                            strokeWidth="2"
-                            strokeDasharray="5 3"
-                            rx="4"
-                          />
-                          <image
-                            href={`/api/projects/${p.id}/symbols/${s.id}/preview`}
-                            width={i.width}
-                            height={i.height}
-                            transform={`rotate(${i.rotation} ${i.width / 2} ${i.height / 2})`}
-                          />
-                          <text
-                            x={i.width / 2}
-                            y={i.height + 30}
-                            textAnchor="middle"
-                            fontSize="19"
-                            fill="#334a45"
-                          >
-                            {i.tag}
-                          </text>
-                          {selected === i.id && (
-                            <rect
-                              x={i.width}
-                              y={i.height}
-                              width="14"
-                              height="14"
-                              fill="#218270"
-                              className="resize-handle"
-                              onPointerDown={(e) => start(e, i, true)}
-                            />
-                          )}
-                        </g>
-                      ) : null;
-                    })}
-                  </svg>
-                  {!p.instances.length && (
-                    <div className="canvas-empty">
-                      <div className="canvas-empty-graphic">
-                        <Workflow size={43} />
-                        <span className="cross c1" />
-                        <span className="cross c2" />
-                      </div>
-                      <span className="eyebrow">A CLEAN START</span>
-                      <h2>Your system takes shape here</h2>
-                      <p>
-                        Import a TGML reference, choose your equipment,
-                        <br />
-                        then arrange and connect the confirmed components.
-                      </p>
-                      <button
-                        className="button primary"
-                        onClick={() => navigate("references")}
-                      >
-                        <Upload size={15} />
-                        Import your first reference <ArrowRight size={15} />
-                      </button>
-                      <small>No equipment is added automatically.</small>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="connections-editor">
-                <h3>Physical connections</h3>
-                <p>
-                  Connections describe physical order, not the operating
-                  sequence.
-                </p>
-                <button
-                  className="button small"
-                  disabled={p.instances.length < 2}
-                  onClick={() =>
-                    edit((d) => {
-                      d.connections = d.instances.slice(1).map((i, n) => ({
-                        id: uid(),
-                        from: d.instances[n].id,
-                        to: i.id,
-                      }));
-                    })
-                  }
-                >
-                  Connect in equipment order
-                </button>
-                {p.connections.map((c) => (
-                  <div className="connection-row" key={c.id}>
-                    {(["from", "to"] as const).map((key, n) => (
-                      <span key={key}>
-                        {n === 1 && <ArrowRight size={14} />}
-                        <select
-                          aria-label={`Connection ${key}`}
-                          value={c[key]}
-                          onChange={(e) =>
-                            edit((d) => {
-                              d.connections.find((x) => x.id === c.id)![key] =
-                                e.target.value;
-                            })
-                          }
-                        >
-                          {p.instances.map((i) => (
-                            <option key={i.id} value={i.id}>
-                              {i.tag}
-                            </option>
-                          ))}
-                        </select>
-                      </span>
-                    ))}
-                    <button
-                      className="icon-btn"
-                      title="Delete connection"
-                      onClick={() =>
-                        edit((d) => {
-                          d.connections = d.connections.filter(
-                            (x) => x.id !== c.id,
-                          );
-                        })
-                      }
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                ))}
-                <button
-                  className="text-button"
-                  disabled={p.instances.length < 2}
-                  onClick={() =>
-                    edit((d) => {
-                      d.connections.push({
-                        id: uid(),
-                        from: d.instances[0].id,
-                        to: d.instances[1].id,
-                      });
-                    })
-                  }
-                >
-                  <Plus size={14} />
-                  Add branch / connection
-                </button>
-                <h3>Equipment order</h3>
-                {p.instances.map((i, n) => (
-                  <div className="connection-row" key={i.id}>
-                    <span>
-                      {n + 1}. {i.tag}
-                    </span>
-                    <button
-                      className="button small"
-                      disabled={!n}
-                      onClick={() =>
-                        edit((d) => {
-                          [d.instances[n - 1], d.instances[n]] = [
-                            d.instances[n],
-                            d.instances[n - 1],
-                          ];
-                        })
-                      }
-                    >
-                      Move earlier
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="canvas-bottom">
-              <span>
-                <Grip size={13} />{" "}
-                {p.instances.length
-                  ? "Drag to move · select to resize"
-                  : "Choose a component from your library"}
-              </span>
-              <div>
-                <button
-                  onClick={() => setZoom(Math.max(30, zoom - 10))}
-                  aria-label="Zoom out"
-                >
-                  −
-                </button>
-                <span>{zoom}%</span>
-                <button
-                  onClick={() => setZoom(Math.min(150, zoom + 10))}
-                  aria-label="Zoom in"
-                >
-                  +
-                </button>
-                <button onClick={() => setZoom(50)} title="Fit canvas">
-                  <Maximize2 size={14} />
-                </button>
-              </div>
-            </div>
-          </section>
-          <aside className="properties-rail">
-            <div className="panel-title">
-              <strong>{inst ? "Equipment properties" : "Inspector"}</strong>
-              <SlidersHorizontal size={14} />
-            </div>
-            {inst ? (
-              <div className="property-form">
-                <label>
-                  Equipment tag
-                  <input
-                    value={inst.tag}
-                    onChange={(e) =>
-                      edit((d) => {
-                        const i = d.instances.find((x) => x.id === inst.id)!;
-                        const old = i.tag;
-                        i.tag = e.target.value;
-                        d.points
-                          .filter((pt) => pt.tag === old)
-                          .forEach((pt) => (pt.tag = i.tag));
-                      })
-                    }
-                  />
-                </label>
-                <span className="property-label">SOURCE COMPONENT</span>
-                <strong className="small-title">{symbol?.name}</strong>
-                <span className="muted">
-                  {symbol?.category} · {symbol?.bindings.length} bindings
-                </span>
-                <div className="form-grid">
-                  {(["x", "y", "width", "height", "rotation"] as const).map(
-                    (k) => (
-                      <label key={k}>
-                        {k}
-                        <input
-                          type="number"
-                          value={inst[k]}
-                          min={k === "width" || k === "height" ? 20 : 0}
-                          max={
-                            k === "x"
-                              ? 1500
-                              : k === "y"
-                                ? 900
-                                : k === "width"
-                                  ? 1000
-                                  : k === "height"
-                                    ? 800
-                                    : 360
-                          }
-                          onChange={(e) =>
-                            edit((d) => {
-                              d.instances.find((x) => x.id === inst.id)![k] =
-                                Number(e.target.value);
-                            })
-                          }
-                        />
-                      </label>
-                    ),
-                  )}
-                </div>
-                <button className="button small" onClick={() => navigate("io")}>
-                  <GitBranch size={13} />
-                  Map instance bindings
-                </button>
-                <div className="notice">
-                  Removing this equipment also removes its tagged points and
-                  applicable rules/loops.
-                </div>
-                <button className="text-button danger" onClick={remove}>
-                  <Trash2 size={14} />
-                  Remove equipment
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="inspector-empty">
-                  <Settings2 size={28} />
-                  <strong>A closer look</strong>
-                  <p>
-                    Select equipment on the canvas to edit its properties and
-                    mappings.
-                  </p>
-                </div>
-                <div className="project-summary">
-                  <span className="property-label">DESIGN SUMMARY</span>
-                  <div>
-                    <span>Equipment instances</span>
-                    <strong>{p.instances.length}</strong>
-                  </div>
-                  <div>
-                    <span>Mapped bindings</span>
-                    <strong>
-                      {p.instances.reduce(
-                        (n, i) =>
-                          n + Object.values(i.mappings).filter(Boolean).length,
-                        0,
-                      )}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Physical connections</span>
-                    <strong>{p.connections.length}</strong>
-                  </div>
-                  <div>
-                    <span>Control rules / loops</span>
-                    <strong>{p.rules.length + p.loops.length}</strong>
-                  </div>
-                </div>
-              </>
-            )}
-            <div className="inspector-note">
-              <BookOpen size={16} />
-              <span>
-                Static geometry preview.
-                <br />
-                TGML scripts run only in EBO.
-              </span>
-            </div>
-          </aside>
+          </label>
         </div>
-        <div className="design-status">
-          <span>
-            <ShieldCheck size={14} />
-            Original TGML retained for export
-          </span>
-          <span>
-            Bindings are scoped to each equipment instance{" "}
-            <ArrowUpRight size={12} />
-          </span>
-        </div>
-      </div>
-      <div className="below-canvas">
-        <div>
-          <span className="step-number">01 — 04</span>
-          <strong>Reference → design → mapping → sequence</strong>
-          <span>Separate physical arrangement from operating behavior.</span>
-        </div>
-        <button className="text-button" onClick={() => navigate("io")}>
-          Continue to I/O mapping <ArrowRight size={15} />
-        </button>
-      </div>
-    </>
-  );
-}
-function References({
-  p,
-  refresh,
-  save,
-  dirty,
-  run,
-  notify,
-  edit,
-  navigate,
-}: {
-  p: Project;
-  refresh: (p: Project) => void;
-  save: () => Promise<Project | null>;
-  dirty: boolean;
-  run: Run;
-  notify: (s: string) => void;
-  edit: Edit;
-  navigate: (s: string) => void;
-}) {
-  const [kind, setKind] = useState("tgml"),
-    [uploading, setUploading] = useState(false),
-    [active, setActive] = useState(""),
-    [analysis, setAnalysis] = useState<Analysis | null>(null),
-    [variants, setVariants] = useState<Record<string, string>>({});
-  const fileRef = useRef<HTMLInputElement>(null);
-  const upload = (file: File) =>
-    run(async () => {
-      setUploading(true);
-      try {
-        if (dirty) await save();
-        const form = new FormData();
-        form.append("kind", kind);
-        form.append("file", file);
-        if (file.name.toLowerCase().endsWith(".pdf")) {
-          const { extractPDFText } = await import("./pdf");
-          form.append("extractedText", await extractPDFText(file));
-        }
-        const result = await api<{
-          project: Project;
-          analysis: Analysis;
-          document: { id: string };
-        }>("/projects/" + p.id + "/uploads", { method: "POST", body: form });
-        refresh(result.project);
-        setAnalysis(result.analysis);
-        setActive(result.document.id);
-        notify("Reference uploaded and stored privately");
-      } finally {
-        setUploading(false);
-        if (fileRef.current) fileRef.current.value = "";
-      }
-    }, "Processing reference");
-  return (
-    <>
-      <div className="two-col">
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Project documents</h2>
-              <p>Original inputs remain available for review.</p>
-            </div>
-            <span className="count-badge">{p.documents.length} files</span>
-          </div>
-          <div className="upload-type">
-            <label>
-              Reference type
-              <select
-                aria-label="Reference type"
-                value={kind}
-                onChange={(e) => setKind(e.target.value)}
-              >
-                <option value="tgml">TGML equipment library</option>
-                <option value="schematic">Schematic drawing</option>
-                <option value="io">I/O schedule</option>
-                <option value="sop">Sequence of operation</option>
-                <option value="reference">Technical reference</option>
-              </select>
-            </label>
-          </div>
+        <label className="file-upload">
+          <Upload size={28} />
+          <strong>{file ? file.name : "Choose your TGML file"}</strong>
+          <span>Component XML, bindings and scripts are retained.</span>
           <input
+            aria-label="TGML symbol file"
             type="file"
-            ref={fileRef}
-            hidden
-            accept=".tgml,.aut,.csv,.xlsx,.docx,.pdf,.png,.jpg,.jpeg,.webp,.txt,.md"
+            accept=".tgml"
+            disabled={checking || busy}
             onChange={(e) => {
-              if (e.target.files?.[0]) upload(e.target.files[0]);
+              if (e.target.files?.[0]) inspect(e.target.files[0]);
             }}
           />
-          <button
-            className="upload-zone"
-            disabled={uploading}
-            onClick={() => fileRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]);
-            }}
-          >
-            <span className="upload-icon">
-              {uploading ? <LoaderCircle className="spin" /> : <Upload />}
-            </span>
-            <strong>
-              {uploading
-                ? "Processing your reference…"
-                : "Choose a file or drop it here"}
-            </strong>
-            <span>
-              TGML, AUT, PDF, images, CSV, XLSX, DOCX, TXT · up to 12 MB
-            </span>
-            <small>Stored on the server under your authenticated account</small>
-          </button>
-          <div className="document-list">
-            {p.documents.map((d) => (
-              <button
-                key={d.id}
-                className={d.id === active ? "selected" : ""}
-                onClick={() =>
-                  run(async () => {
-                    setAnalysis(
-                      await api(`/projects/${p.id}/files/${d.id}?analysis=1`),
-                    );
-                    setActive(d.id);
-                  })
-                }
-              >
-                <span className="file-icon">
-                  <FileText size={20} />
-                </span>
-                <span>
-                  <strong>{d.name}</strong>
-                  <small>
-                    {d.kind.toUpperCase()} · {fmt(d.size)} · {d.format}
-                  </small>
-                </span>
-                <ChevronRight size={16} />
-              </button>
-            ))}
-          </div>
-          <div className="notice">
-            PDF text is extracted from up to 50 pages. Image/scanned drawings
-            need visual review. CAD, legacy XLS and RAR must be converted.
-            Equipment detection is not automatic.
-          </div>
-        </section>
-        <section className="panel reference-preview">
-          <div className="panel-heading">
-            <div>
-              <h2>Reference review</h2>
-              <p>
-                {active
-                  ? p.documents.find((d) => d.id === active)?.name
-                  : "Select an uploaded document"}
-              </p>
-            </div>
-            {active && (
-              <a
-                className="button small"
-                href={`/api/projects/${p.id}/files/${active}`}
-              >
-                <ArrowDownToLine size={13} />
-                Original
-              </a>
-            )}
-          </div>
-          {analysis ? (
-            <>
-              <div className="badge">{analysis.format} · processed</div>
-              {analysis.note && <div className="notice">{analysis.note}</div>}
-              {analysis.format === "Image" && (
-                <img
-                  className="reference-image"
-                  src={`/api/projects/${p.id}/files/${active}/preview`}
-                  alt={
-                    p.documents.find((d) => d.id === active)?.name ||
-                    "Uploaded reference"
-                  }
-                />
-              )}
-              {analysis.format === "PDF" && (
-                <iframe
-                  className="reference-pdf"
-                  title="Original PDF reference"
-                  src={`/api/projects/${p.id}/files/${active}/preview`}
-                />
-              )}
-              {analysis.text && (
-                <pre className="document-text">{analysis.text}</pre>
-              )}
-              {analysis.sheets && (
-                <>
-                  <div className="notice">
-                    {analysis.sheets.length} sheet(s) available:{" "}
-                    {analysis.sheets.map((s) => s.name).join(", ")}. Choose a
-                    sheet and map its columns in the I/O workspace.
-                  </div>
-                  <button className="button" onClick={() => navigate("io")}>
-                    Open I/O import <ArrowRight size={14} />
-                  </button>
-                </>
-              )}
-              {analysis.format === "TGML" && (
-                <button className="button" onClick={() => navigate("library")}>
-                  Review extracted components <ArrowRight size={14} />
-                </button>
-              )}
-            </>
-          ) : (
-            <Empty
-              icon={FileText}
-              title="Keep the source in view"
-              text="Review extracted text, workbook sheets and processing limitations before using a reference."
-            />
-          )}
-        </section>
-      </div>
-      <section className="panel spaced">
-        <div className="panel-heading">
-          <div>
-            <span className="eyebrow">SCHEMATIC INTERPRETATION</span>
-            <h2>Confirm equipment before applying</h2>
-            <p>
-              Enter your reviewed interpretation of the drawing. Nothing here is
-              automatically detected.
-            </p>
-          </div>
-          <button
-            className="button small"
-            onClick={() =>
-              edit((d) => {
-                d.schematicReview.push({
-                  id: uid(),
-                  tag: "",
-                  category: "Fan",
-                  quantity: 1,
-                  note: "",
-                });
-              })
-            }
-          >
-            <Plus size={14} />
-            Add equipment row
-          </button>
-        </div>
-        {p.schematicReview.some(
-          (row) => !p.symbols.some((s) => s.category === row.category),
-        ) && (
-          <div className="notice amber">
-            Missing TGML equipment exports:{" "}
-            {[
-              ...new Set(
-                p.schematicReview
-                  .filter(
-                    (row) =>
-                      !p.symbols.some((s) => s.category === row.category),
-                  )
-                  .map((row) => row.category),
-              ),
-            ].join(", ")}
-            . Upload those equipment components, or correct an imported
-            component’s category. The installed Schneider library is not
-            available to this website.
-          </div>
+        </label>
+        {checking && (
+          <p>
+            <LoaderCircle className="spin" size={16} /> Reading TGML components…
+          </p>
         )}
-        {p.schematicReview.length ? (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Equipment tag</th>
-                  <th>Category</th>
-                  <th>Quantity</th>
-                  <th>Actual TGML variant</th>
-                  <th>Interpretation / source</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {p.schematicReview.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <input
-                        aria-label="Interpreted equipment tag"
-                        value={row.tag}
-                        onChange={(e) =>
-                          edit((d) => {
-                            d.schematicReview.find(
-                              (x) => x.id === row.id,
-                            )!.tag = e.target.value;
-                          })
-                        }
-                      />
-                    </td>
-                    <td>
-                      <select
-                        value={row.category}
-                        onChange={(e) =>
-                          edit((d) => {
-                            d.schematicReview.find(
-                              (x) => x.id === row.id,
-                            )!.category = e.target.value;
-                          })
-                        }
-                      >
-                        {CATEGORIES.slice(1).map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        type="number"
-                        min="1"
-                        max="50"
-                        value={row.quantity}
-                        onChange={(e) =>
-                          edit((d) => {
-                            d.schematicReview.find(
-                              (x) => x.id === row.id,
-                            )!.quantity = Number(e.target.value);
-                          })
-                        }
-                      />
-                    </td>
-                    <td>
-                      <select
-                        aria-label="Choose TGML variant"
-                        value={variants[row.id] || ""}
-                        onChange={(e) =>
-                          setVariants((v) => ({
-                            ...v,
-                            [row.id]: e.target.value,
-                          }))
-                        }
-                      >
-                        <option value="">Choose uploaded symbol</option>
-                        {p.symbols
-                          .filter((s) => s.category === row.category)
-                          .map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                            </option>
-                          ))}
-                      </select>
-                    </td>
-                    <td>
-                      <input
-                        value={row.note}
-                        placeholder="Drawing reference, order, branch…"
-                        onChange={(e) =>
-                          edit((d) => {
-                            d.schematicReview.find(
-                              (x) => x.id === row.id,
-                            )!.note = e.target.value;
-                          })
-                        }
-                      />
-                    </td>
-                    <td>
-                      <button
-                        className="icon-btn"
-                        aria-label="Remove interpretation row"
-                        onClick={() =>
-                          edit((d) => {
-                            d.schematicReview = d.schematicReview.filter(
-                              (x) => x.id !== row.id,
-                            );
-                          })
-                        }
-                      >
-                        <X size={15} />
-                      </button>
-                    </td>
-                  </tr>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        {items.length > 0 && (
+          <>
+            <label>
+              Component inside this file
+              <select
+                value={index}
+                required
+                onChange={(e) => setIndex(e.target.value)}
+              >
+                <option value="" disabled>
+                  Choose the component to save
+                </option>
+                {items.map((s, n) => (
+                  <option key={s.id} value={n}>
+                    {s.name} · {s.bindings.length} bindings · {s.nested} nested
+                    components
+                  </option>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="inline-empty">
-            Add only equipment confirmed from your schematic, then select a TGML
-            variant for each row.
-          </div>
+              </select>
+            </label>
+            <div className="inline-note">
+              <CheckCircle2 size={17} />
+              {items.length} component{items.length !== 1 ? "s" : ""} found. The
+              selected component includes its nested content.
+            </div>
+          </>
         )}
-        <div className="panel-bottom">
-          <span>
-            Applying adds the selected equipment. Review physical connections on
-            the canvas.
-          </span>
-          <button
-            className="button primary"
-            disabled={
-              !p.schematicReview.length ||
-              p.schematicReview.some(
-                (r) =>
-                  !r.tag ||
-                  !variants[r.id] ||
-                  !p.symbols.some((s) => s.id === variants[r.id]),
-              )
-            }
-            onClick={() => {
-              edit((d) => {
-                for (const row of d.schematicReview) {
-                  const s = d.symbols.find((s) => s.id === variants[row.id])!;
-                  for (let n = 0; n < row.quantity; n++)
-                    addInstance(
-                      d,
-                      s,
-                      row.quantity === 1 ? row.tag : `${row.tag}-${n + 1}`,
-                    );
-                }
-                d.schematicReview = [];
-              });
-              setVariants({});
-              navigate("design");
-              notify("Confirmed equipment added to design");
-            }}
-          >
-            <Check size={14} />
-            Apply confirmed equipment
-          </button>
-        </div>
-      </section>
+        <button
+          className="button primary"
+          disabled={busy || checking || !file || index === ""}
+        >
+          <Plus size={17} /> Save symbol to library
+        </button>
+      </form>
     </>
-  );
-}
-function Empty({
-  icon: Icon,
-  title,
-  text,
-}: {
-  icon: typeof Blocks;
-  title: string;
-  text: string;
-}) {
-  return (
-    <div className="empty-state">
-      <span className="empty-icon">
-        <Icon size={30} />
-      </span>
-      <h3>{title}</h3>
-      <p>{text}</p>
-    </div>
   );
 }
 function Library({
-  p,
-  edit,
-  navigate,
-  run,
-  refresh,
-  save,
-  dirty,
+  assets,
+  add,
+  upload,
+  remove,
+  busy,
 }: {
-  p: Project;
-  edit: Edit;
-  navigate: (s: string) => void;
-  run: Run;
-  refresh: (p: Project) => void;
-  save: () => Promise<Project | null>;
-  dirty: boolean;
+  assets: Asset[];
+  add: (a: Asset) => void;
+  upload: (c?: UploadContext) => void;
+  remove: (a: Asset) => void;
+  busy: boolean;
 }) {
-  const [category, setCategory] = useState("All equipment"),
-    [search, setSearch] = useState(""),
-    [selected, setSelected] = useState<string | null>(null);
-  const symbols = p.symbols.filter(
-    (s) =>
-      (category === "All equipment" || s.category === category) &&
-      s.name.toLowerCase().includes(search.toLowerCase()),
+  const [cat, setCat] = useState("All"),
+    [query, setQuery] = useState("");
+  const visible = assets.filter(
+    (a) =>
+      (cat === "All" || a.category === cat) &&
+      a.name.toLowerCase().includes(query.toLowerCase()),
   );
-  const s = p.symbols.find((s) => s.id === selected);
   return (
-    <>
-      <div className="library-tools">
-        <div className="category-tabs">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c}
-              className={category === c ? "selected" : ""}
-              onClick={() => setCategory(c)}
-            >
-              {c}
-              {c === "All equipment" && <span>{p.symbols.length}</span>}
-            </button>
-          ))}
+    <section className="library-panel panel">
+      <div className="section-heading">
+        <div>
+          <h2>Symbol register</h2>
+          <p>Your TGML components, grouped by the category you choose.</p>
         </div>
-        <div className="search-field">
-          <Search size={15} />
+        <span className="count-badge">{assets.length} symbols</span>
+      </div>
+      <div className="library-filter">
+        <label className="search-field">
+          <Search size={19} />
           <input
-            placeholder="Search your library…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            aria-label="Search library"
+            placeholder="Search symbol name…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
+        </label>
+        <select
+          aria-label="Filter category"
+          value={cat}
+          onChange={(e) => setCat(e.target.value)}
+        >
+          {["All", ...categories].map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
       </div>
-      <div className="notice subtle">
-        <ShieldCheck size={16} />
-        Component XML, nested elements, scripts, bindings and converters are
-        retained. Preview rendering is static and may omit TGML-specific
-        effects. Dependencies still require EBO review.
-      </div>
-      {symbols.length ? (
+      <div className="library-body">
+        {!assets.length && (
+          <div className="library-intro">
+            <h2>Let's add your first component.</h2>
+            <p>
+              Start with a fan, or choose any category below. Upload the TGML
+              symbol you want to use.
+            </p>
+            <div className="category-starts">
+              {categories.map((c) => (
+                <button key={c} onClick={() => upload({ category: c })}>
+                  <FileCode2 size={25} />
+                  <strong>{c}</strong>
+                  <span>
+                    Add TGML <Plus size={14} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="symbol-grid">
-          {symbols.map((s) => (
-            <article className="symbol-card" key={s.id}>
-              <button
-                className="symbol-image"
-                onClick={() => setSelected(s.id)}
-              >
-                <SymbolPreview p={p} s={s} />
-                <span className="badge">{s.category}</span>
-              </button>
-              <div className="symbol-info">
-                <strong>{s.name}</strong>
-                <p>
-                  {s.bindings.length} bindings · {s.scripts} scripts ·{" "}
-                  {s.nested} nested
-                </p>
-                <div>
-                  <button
-                    className="text-button"
-                    onClick={() => setSelected(s.id)}
-                  >
-                    Inspect component <ArrowUpRight size={13} />
-                  </button>
-                  <button
-                    className="button small"
-                    onClick={() => {
-                      edit((d) => addInstance(d, s));
-                      navigate("design");
-                    }}
-                  >
-                    <Plus size={14} />
-                    Add
-                  </button>
-                </div>
+          {visible.map((a) => (
+            <article className="symbol-card" key={a.id}>
+              <div className="symbol-card-top">
+                <span className="category-badge">{a.category}</span>
+                <button
+                  className="icon-button"
+                  aria-label={`Remove ${a.name}`}
+                  disabled={busy}
+                  onClick={() => remove(a)}
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+              <div className="symbol-art">
+                <img
+                  src={`/api/graphics/library/${a.id}/preview`}
+                  alt={`Preview of ${a.name}`}
+                />
+              </div>
+              <h3>{a.name}</h3>
+              <p title={a.sourceName}>{a.sourceName}</p>
+              <div className="symbol-card-bottom">
+                <span>
+                  {a.bindings.length} bindings · {a.scripts} scripts
+                </span>
+                <button
+                  className="button small"
+                  disabled={busy}
+                  aria-label={`Add ${a.name} to graphic`}
+                  onClick={() => add(a)}
+                >
+                  <Plus size={16} /> Add to canvas
+                </button>
               </div>
             </article>
           ))}
         </div>
-      ) : (
-        <section className="panel">
-          <Empty
-            icon={Blocks}
-            title={
-              p.symbols.length
-                ? "No matching components"
-                : "Authentic equipment starts with your exports"
-            }
-            text={
-              p.symbols.length
-                ? "Try another equipment category or search term."
-                : "Upload a TGML file to extract reusable components. No generic substitute equipment is included."
-            }
-          />
-          <div className="center">
+        {assets.length > 0 && !visible.length && (
+          <div className="empty-small">
+            No symbols match.{" "}
             <button
-              className="button primary"
-              onClick={() => navigate("references")}
+              className="text-button"
+              onClick={() =>
+                upload({ category: cat === "All" ? undefined : cat })
+              }
             >
-              <Upload size={15} />
-              Upload TGML reference
+              Add a TGML symbol
             </button>
           </div>
-        </section>
-      )}
-      {s && (
-        <div className="modal-backdrop" onClick={() => setSelected(null)}>
-          <section
-            className="modal symbol-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              className="modal-close icon-btn"
-              onClick={() => setSelected(null)}
+        )}
+      </div>
+    </section>
+  );
+}
+
+type Edit = (f: (p: Project) => void) => void;
+function Canvas({
+  project: p,
+  selected,
+  setSelected,
+  edit,
+  openLibrary,
+}: {
+  project: Project;
+  selected: string;
+  setSelected: (s: string) => void;
+  edit: Edit;
+  openLibrary: () => void;
+}) {
+  const [zoom, setZoom] = useState(100);
+  const svg = useRef<SVGSVGElement>(null),
+    drag = useRef<{ id: string; dx: number; dy: number } | null>(null);
+  const point = (e: React.PointerEvent) => {
+    const matrix = svg.current?.getScreenCTM();
+    return matrix
+      ? new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+      : new DOMPoint();
+  };
+  return (
+    <section className="canvas-frame">
+      <div className="canvas-scroll">
+        <svg
+          className="graphic-canvas"
+          ref={svg}
+          viewBox="0 0 1600 1000"
+          style={{ width: zoom + "%", minWidth: "100%" }}
+          aria-label="Graphic canvas"
+          onPointerDown={() => setSelected("")}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            const pt = point(e),
+              d = drag.current;
+            edit((p) => {
+              const i = p.instances.find((i) => i.id === d.id);
+              if (i) {
+                i.x = Math.max(
+                  0,
+                  Math.min(1600 - i.width, Math.round((pt.x - d.dx) / 5) * 5),
+                );
+                i.y = Math.max(
+                  0,
+                  Math.min(1000 - i.height, Math.round((pt.y - d.dy) / 5) * 5),
+                );
+              }
+            });
+          }}
+          onPointerUp={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+          }}
+        >
+          <defs>
+            <pattern
+              id="canvas-grid"
+              width="25"
+              height="25"
+              patternUnits="userSpaceOnUse"
             >
-              <X size={18} />
-            </button>
-            <span className="eyebrow">IMPORTED COMPONENT</span>
-            <h2>{s.name}</h2>
-            <div className="large-preview">
-              <SymbolPreview p={p} s={s} />
-            </div>
-            <label>
-              Equipment category
-              <select
-                value={s.category}
-                onChange={(e) => {
-                  const category = e.target.value;
-                  run(async () => {
-                    if (dirty) await save();
-                    refresh(
-                      await api(`/projects/${p.id}/symbols/${s.id}`, {
-                        method: "PATCH",
-                        body: JSON.stringify({ category }),
-                      }),
-                    );
-                  });
-                }}
-              >
-                {CATEGORIES.slice(1).map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-            <h3>Available bindings</h3>
-            {s.bindings.length ? (
-              s.bindings.map((b, n) => (
-                <div className="binding-detail" key={n}>
-                  <code>{b.name}</code>
-                  <span>{b.attribute || "No attribute specified"}</span>
-                </div>
-              ))
-            ) : (
-              <p className="muted">
-                No Bind elements found inside this component.
-              </p>
-            )}
-            <div className="notice amber">
-              {s.scripts} scripts, {s.converters} converters and {s.nested}{" "}
-              nested components. Check global functions, external assets,
-              cross-component references and animation in EBO. Choosing a parent
-              includes its nested subtree.
-            </div>
-            <button
-              className="button primary"
-              onClick={() => {
-                edit((d) => addInstance(d, s));
-                setSelected(null);
-                navigate("design");
+              <circle cx="1" cy="1" r="1.2" fill="#dce2ef" />
+            </pattern>
+          </defs>
+          <rect width="1600" height="1000" fill="url(#canvas-grid)" />
+          {p.connections.map((c) => {
+            const a = p.instances.find((i) => i.id === c.from),
+              b = p.instances.find((i) => i.id === c.to);
+            return a && b ? (
+              <line
+                key={c.id}
+                x1={a.x + a.width / 2}
+                y1={a.y + a.height / 2}
+                x2={b.x + b.width / 2}
+                y2={b.y + b.height / 2}
+                stroke="#7e90b4"
+                strokeWidth="4"
+              />
+            ) : null;
+          })}
+          {p.instances.map((i) => (
+            <g
+              key={i.id}
+              className="canvas-instance"
+              transform={`translate(${i.x} ${i.y})`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setSelected(i.id);
+                const pt = point(e);
+                drag.current = { id: i.id, dx: pt.x - i.x, dy: pt.y - i.y };
+                svg.current?.setPointerCapture(e.pointerId);
               }}
             >
-              <Plus size={15} />
-              Add equipment instance
-            </button>
-          </section>
-        </div>
-      )}
-    </>
-  );
-}
-const POINT_FIELDS: (keyof Omit<Point, "id">)[] = [
-  "tag",
-  "name",
-  "description",
-  "type",
-  "units",
-  "range",
-  "controller",
-  "address",
-  "path",
-  "signal",
-];
-const LABELS: Record<string, string> = {
-  tag: "Equipment tag",
-  name: "Point name",
-  description: "Description",
-  type: "Signal type",
-  units: "Units",
-  range: "Range",
-  controller: "Controller",
-  address: "Module / address",
-  path: "EBO object path",
-  signal: "Equipment signal",
-};
-function IOPage({
-  p,
-  edit,
-  navigate,
-  run,
-}: {
-  p: Project;
-  edit: Edit;
-  navigate: (s: string) => void;
-  run: Run;
-}) {
-  const [tab, setTab] = useState("schedule"),
-    [source, setSource] = useState(""),
-    [analysis, setAnalysis] = useState<Analysis | null>(null),
-    [sheet, setSheet] = useState(0),
-    [header, setHeader] = useState(0),
-    [columns, setColumns] = useState<Record<string, string>>({}),
-    [importOpen, setImportOpen] = useState(false),
-    [search, setSearch] = useState("");
-  const rows = analysis?.sheets?.[sheet]?.rows || [],
-    headers = rows[header] || [],
-    docs = p.documents.filter((d) => ["CSV", "Excel"].includes(d.format));
-  const importRows = () => {
-    const imported = rows
-      .slice(header + 1)
-      .filter((r) => r.some((c) => String(c ?? "").trim()))
-      .map((row) => {
-        const pt = emptyPoint();
-        for (const k of POINT_FIELDS) {
-          const col = columns[k];
-          if (col !== undefined && col !== "")
-            pt[k] = String(row[Number(col)] ?? "").trim();
-        }
-        const type = pt.type.toUpperCase();
-        pt.type = ["AI", "AO", "DI", "DO"].includes(type)
-          ? type
-          : type === "NETWORK"
-            ? "Network"
-            : type === "SOFTWARE"
-              ? "Software"
-              : "";
-        return pt;
-      });
-    edit((d) => {
-      d.points.push(...imported);
-    });
-    setImportOpen(false);
-  };
-  const suggest = () =>
-    edit((d) => {
-      for (const i of d.instances) {
-        const s = d.symbols.find((s) => s.id === i.symbolId);
-        for (const b of s?.bindings || []) {
-          if (i.mappings[b.name]) continue;
-          const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
-          const matches = d.points.filter(
-            (pt) =>
-              pt.tag === i.tag &&
-              (norm(pt.signal) === norm(b.name) ||
-                norm(pt.name) === norm(b.name)),
-          );
-          if (matches.length === 1) i.mappings[b.name] = matches[0].id;
-        }
-      }
-    });
-  return (
-    <>
-      <div className="stats-row">
-        <Stat
-          label="Actual I/O points"
-          value={p.points.length}
-          icon={GitBranch}
-        />
-        <Stat
-          label="Equipment instances"
-          value={p.instances.length}
-          icon={Blocks}
-        />
-        <Stat
-          label="Bindings mapped"
-          value={p.instances.reduce(
-            (n, i) => n + Object.values(i.mappings).filter(Boolean).length,
-            0,
-          )}
-          icon={CheckCircle2}
-        />
-        <Stat
-          label="Bindings available"
-          value={p.instances.reduce(
-            (n, i) =>
-              n +
-              (p.symbols.find((s) => s.id === i.symbolId)?.bindings.length ||
-                0),
-            0,
-          )}
-          icon={Zap}
-        />
-      </div>
-      <section className="panel">
-        <div className="panel-heading">
-          <div className="segmented">
-            <button
-              className={tab === "schedule" ? "selected" : ""}
-              onClick={() => setTab("schedule")}
-            >
-              Point schedule
-            </button>
-            <button
-              className={tab === "bindings" ? "selected" : ""}
-              onClick={() => setTab("bindings")}
-            >
-              Instance bindings
-            </button>
-          </div>
-          <div className="row-actions">
-            {tab === "schedule" ? (
-              <>
-                <button
-                  className="button small"
-                  onClick={() =>
-                    edit((d) => {
-                      d.points.push(emptyPoint());
-                    })
-                  }
-                >
-                  <Plus size={14} />
-                  Add point
-                </button>
-                <button
-                  className="button primary small"
-                  onClick={() => setImportOpen(!importOpen)}
-                >
-                  <Upload size={14} />
-                  Import spreadsheet
-                </button>
-              </>
-            ) : (
-              <button className="button small" onClick={suggest}>
-                <Sparkles size={14} />
-                Suggest exact matches
-              </button>
-            )}
-          </div>
-        </div>
-        {importOpen && (
-          <div className="import-panel">
-            <h3>Review the sheet and map columns</h3>
-            <div className="form-grid three">
-              <label>
-                Uploaded spreadsheet
-                <select
-                  value={source}
-                  onChange={(e) => {
-                    setSource(e.target.value);
-                    setColumns({});
-                    setSheet(0);
-                    setHeader(0);
-                    if (e.target.value)
-                      run(async () => {
-                        setAnalysis(
-                          await api(
-                            `/projects/${p.id}/files/${e.target.value}?analysis=1`,
-                          ),
-                        );
-                      });
-                    else setAnalysis(null);
-                  }}
-                >
-                  <option value="">Choose a file</option>
-                  {docs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Sheet
-                <select
-                  value={sheet}
-                  onChange={(e) => {
-                    setSheet(Number(e.target.value));
-                    setColumns({});
-                    setHeader(0);
-                  }}
-                >
-                  {analysis?.sheets?.map((s, n) => (
-                    <option key={n} value={n}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Header row
-                <input
-                  type="number"
-                  min="1"
-                  max={rows.length || 1}
-                  value={header + 1}
-                  onChange={(e) => {
-                    setHeader(Math.max(0, Number(e.target.value) - 1));
-                    setColumns({});
-                  }}
-                />
-              </label>
-            </div>
-            {headers.length > 0 && (
-              <>
-                <div className="form-grid three">
-                  {POINT_FIELDS.map((k) => (
-                    <label key={k}>
-                      {LABELS[k]}
-                      {k === "name" ? " *" : ""}
-                      <select
-                        value={columns[k] ?? ""}
-                        onChange={(e) =>
-                          setColumns((c) => ({ ...c, [k]: e.target.value }))
-                        }
-                      >
-                        <option value="">Not mapped</option>
-                        {headers.map((h, n) => (
-                          <option value={n} key={n}>
-                            {n + 1}. {h || "(blank)"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        {headers.map((h, n) => (
-                          <th key={n}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.slice(header + 1, header + 4).map((r, n) => (
-                        <tr key={n}>
-                          {headers.map((_, j) => (
-                            <td key={j}>{r[j]}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="panel-bottom">
-                  <span>
-                    {Math.max(0, rows.length - header - 1)} source rows · names
-                    preserved · no addresses inferred
-                  </span>
-                  <button
-                    className="button primary small"
-                    disabled={columns.name === undefined || columns.name === ""}
-                    onClick={importRows}
-                  >
-                    Import mapped rows
-                  </button>
-                </div>
-              </>
-            )}
-            {!docs.length && (
-              <div className="notice">
-                Upload your CSV or XLSX first.{" "}
-                <button
-                  className="text-button"
-                  onClick={() => navigate("references")}
-                >
-                  Open references <ArrowRight size={12} />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-        {tab === "schedule" ? (
-          <>
-            <div className="search-field schedule-search">
-              <Search size={15} />
-              <input
-                placeholder="Filter points by name or equipment…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+              <rect
+                x="-8"
+                y="-8"
+                width={i.width + 16}
+                height={i.height + 16}
+                rx="5"
+                stroke={i.id === selected ? "#5066ad" : "transparent"}
+                strokeWidth="2"
+                strokeDasharray="5 3"
+                fill="transparent"
               />
-            </div>
-            {p.points.length ? (
-              <div className="table-wrap io-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      {POINT_FIELDS.map((k) => (
-                        <th key={k}>{LABELS[k]}</th>
-                      ))}
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {p.points
-                      .filter((pt) =>
-                        (pt.name + " " + pt.tag)
-                          .toLowerCase()
-                          .includes(search.toLowerCase()),
-                      )
-                      .map((pt, n) => (
-                        <tr key={pt.id}>
-                          <td className="row-number">{n + 1}</td>
-                          {POINT_FIELDS.map((k) => (
-                            <td key={k}>
-                              {k === "type" ? (
-                                <select
-                                  value={pt.type}
-                                  onChange={(e) =>
-                                    edit((d) => {
-                                      d.points.find(
-                                        (x) => x.id === pt.id,
-                                      )!.type = e.target.value;
-                                    })
-                                  }
-                                >
-                                  {TYPES.map((t) => (
-                                    <option key={t}>{t}</option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <input
-                                  aria-label={`${LABELS[k]} row ${n + 1}`}
-                                  value={pt[k]}
-                                  onChange={(e) =>
-                                    edit((d) => {
-                                      d.points.find((x) => x.id === pt.id)![k] =
-                                        e.target.value;
-                                    })
-                                  }
-                                />
-                              )}
-                            </td>
-                          ))}
-                          <td>
-                            <button
-                              className="icon-btn danger"
-                              title="Remove point"
-                              onClick={() =>
-                                edit((d) => {
-                                  d.points = d.points.filter(
-                                    (x) => x.id !== pt.id,
-                                  );
-                                  d.instances.forEach((i) =>
-                                    Object.keys(i.mappings).forEach((k) => {
-                                      if (i.mappings[k] === pt.id)
-                                        delete i.mappings[k];
-                                    }),
-                                  );
-                                  d.sequenceApproved = false;
-                                })
-                              }
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <Empty
-                icon={GitBranch}
-                title="Your point names belong here"
-                text="Import your actual I/O schedule and map its columns, or enter points manually. No physical addresses are invented."
+              <image
+                href={`/api/projects/${p.id}/symbols/${i.symbolId}/preview`}
+                width={i.width}
+                height={i.height}
+                transform={`rotate(${i.rotation} ${i.width / 2} ${i.height / 2})`}
               />
-            )}
-          </>
-        ) : (
-          <>
-            {p.instances.length ? (
-              p.instances.map((i) => {
-                const s = p.symbols.find((s) => s.id === i.symbolId);
-                return (
-                  <div className="binding-group" key={i.id}>
-                    <div>
-                      <span className="equipment-tag">{i.tag}</span>
-                      <strong>{s?.name}</strong>
-                      <small>Independent instance mapping</small>
-                    </div>
-                    {s?.bindings.length ? (
-                      s.bindings.map((b, n) => (
-                        <div className="binding-row" key={n}>
-                          <code>{b.name}</code>
-                          <ArrowRight size={15} />
-                          <select
-                            aria-label={`${i.tag} ${b.name} mapping`}
-                            value={i.mappings[b.name] || ""}
-                            onChange={(e) =>
-                              edit((d) => {
-                                d.instances.find(
-                                  (x) => x.id === i.id,
-                                )!.mappings[b.name] = e.target.value;
-                              })
-                            }
-                          >
-                            <option value="">
-                              Unmapped — choose actual point
-                            </option>
-                            {p.points.map((pt) => (
-                              <option key={pt.id} value={pt.id}>
-                                {pt.name} · {pt.type || "?"} ·{" "}
-                                {pt.tag || "no tag"}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            aria-label="Expected signal type"
-                            value={i.expectedTypes?.[b.name] || ""}
-                            onChange={(e) =>
-                              edit((d) => {
-                                const inst = d.instances.find(
-                                  (x) => x.id === i.id,
-                                )!;
-                                inst.expectedTypes = {
-                                  ...inst.expectedTypes,
-                                  [b.name]: e.target.value,
-                                };
-                              })
-                            }
-                          >
-                            <option value="">Expected type: unspecified</option>
-                            {TYPES.filter(Boolean).map((t) => (
-                              <option key={t} value={t}>
-                                Expected {t}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="muted">
-                        No Bind elements in this component.
-                      </p>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <Empty
-                icon={Blocks}
-                title="Select equipment first"
-                text="Each selected TGML component will expose its own bindings here. Adding the same symbol twice creates independent mappings."
-              />
-            )}
-            <div className="notice">
-              Suggestions match equipment tags and exact normalized signal names
-              only. Review every suggestion, expected signal type and EBO object
-              path. Missing feedback and interlocks must be identified from your
-              SOP.
-            </div>
-          </>
-        )}
-      </section>
-    </>
-  );
-}
-function Stat({
-  label,
-  value,
-  icon: Icon,
-}: {
-  label: string;
-  value: number;
-  icon: typeof Blocks;
-}) {
-  return (
-    <div className="stat">
-      <span>
-        {label}
-        <Icon size={17} />
-      </span>
-      <strong>{String(value).padStart(2, "0")}</strong>
-    </div>
-  );
-}
-function Sequence({ p, edit }: { p: Project; edit: Edit }) {
-  const [tab, setTab] = useState("sequence"),
-    [section, setSection] = useState(Object.keys(p.sequence)[0]);
-  const [question, setQuestion] = useState("");
-  const active = section in p.sequence ? section : Object.keys(p.sequence)[0];
-  const pointSelect = (
-    value: string,
-    change: (v: string) => void,
-    label: string,
-  ) => (
-    <label>
-      {label}
-      <select value={value} onChange={(e) => change(e.target.value)}>
-        <option value="">Choose actual point</option>
-        {p.points.map((pt) => (
-          <option key={pt.id} value={pt.id}>
-            {pt.name} · {pt.type || "?"}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  return (
-    <>
-      <div className="notice amber">
-        <CircleHelp size={17} />
-        The brief reports unresolved damper percentages, feedback references and
-        fan scope. These remain open until you confirm the source requirements.
-      </div>
-      <section className="panel spaced">
-        <div className="panel-heading">
-          <div className="segmented">
-            {[
-              ["sequence", "Operating sequence"],
-              ["logic", "Rules & PID loops"],
-              ["questions", "Open requirements"],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                className={tab === id ? "selected" : ""}
-                onClick={() => setTab(id)}
+              <text
+                x={i.width / 2}
+                y={i.height + 29}
+                textAnchor="middle"
+                fontSize="21"
+                fill="#344a71"
               >
-                {label}
-                {id === "questions" && (
-                  <span>
-                    {p.openQuestions.filter((q) => !q.resolved).length}
-                  </span>
-                )}
-              </button>
+                {i.tag}
+              </text>
+            </g>
+          ))}
+        </svg>
+        {!p.instances.length && (
+          <div className="canvas-empty">
+            <span className="canvas-empty-symbol">
+              <Blocks size={42} />
+              <span>+</span>
+            </span>
+            <h2>Your canvas is ready.</h2>
+            <p>
+              Add a component from your library, or ask the chatbot
+              <br />
+              to generate a template you've already defined.
+            </p>
+            <button className="button primary" onClick={openLibrary}>
+              <Plus size={18} /> Open my library
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="zoom-tools">
+        <button
+          aria-label="Zoom out"
+          disabled={zoom <= 100}
+          onClick={() => setZoom(Math.max(100, zoom - 25))}
+        >
+          <ZoomOut size={17} />
+        </button>
+        <span>{zoom === 100 ? "Fit" : zoom + "%"}</span>
+        <button
+          aria-label="Zoom in"
+          disabled={zoom >= 250}
+          onClick={() => setZoom(Math.min(250, zoom + 25))}
+        >
+          <ZoomIn size={17} />
+        </button>
+      </div>
+    </section>
+  );
+}
+function Inspector({
+  project: p,
+  selected,
+  edit,
+  close,
+}: {
+  project: Project;
+  selected: string;
+  edit: Edit;
+  close: () => void;
+}) {
+  const i = p.instances.find((i) => i.id === selected),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState("");
+  if (!i) return null;
+  const update = (key: keyof Instance, value: string | number) =>
+    edit((p) =>
+      Object.assign(
+        p.instances.find((i) => i.id === selected)!,
+        { [key]: value },
+      ),
+    );
+  return (
+    <section className="inspector panel">
+      <div className="inspector-title">
+        <Settings2 size={19} />
+        <h3>Selected component</h3>
+        <span>{p.symbols.find((s) => s.id === i.symbolId)?.name}</span>
+        <button
+          className="icon-button"
+          aria-label="Close component properties"
+          onClick={close}
+        >
+          <X size={18} />
+        </button>
+      </div>
+      <div className="inspector-fields">
+        <label>
+          Equipment label
+          <input
+            value={i.tag}
+            maxLength={100}
+            onChange={(e) => update("tag", e.target.value)}
+          />
+        </label>
+        {(["x", "y", "width", "height", "rotation"] as const).map((k) => (
+          <label key={k}>
+            {k === "x"
+              ? "X position"
+              : k === "y"
+                ? "Y position"
+                : k[0].toUpperCase() + k.slice(1)}
+            <input
+              type="number"
+              value={i[k]}
+              min={
+                k === "rotation"
+                  ? -360
+                  : k === "width" || k === "height"
+                    ? 20
+                    : 0
+              }
+              max={
+                k === "rotation"
+                  ? 360
+                  : k === "x"
+                    ? Math.min(1500, 1600 - i.width)
+                    : k === "y"
+                      ? Math.min(900, 1000 - i.height)
+                      : k === "width"
+                        ? Math.min(1000, 1600 - i.x)
+                        : Math.min(800, 1000 - i.y)
+              }
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                const lo =
+                  k === "rotation"
+                    ? -360
+                    : k === "width" || k === "height"
+                      ? 20
+                      : 0;
+                update(k, Math.max(lo, Math.min(Number(e.target.max), v)));
+              }}
+            />
+          </label>
+        ))}
+      </div>
+      <div className="inspector-actions">
+        <button
+          className="button small"
+          disabled={p.instances.length >= 250}
+          onClick={() =>
+            edit((p) => {
+              const copy = structuredClone(i);
+              copy.id = uid();
+              copy.tag =
+                i.tag.slice(0, 80) + " copy " + (p.instances.length + 1);
+              copy.x = Math.min(1500, 1600 - copy.width, copy.x + 30);
+              copy.y = Math.min(900, 1000 - copy.height, copy.y + 30);
+              copy.mappings = {};
+              p.instances.push(copy);
+            })
+          }
+        >
+          <Copy size={16} /> Duplicate
+        </button>
+        <button
+          className="button small danger"
+          onClick={() => {
+            edit((p) => {
+              p.instances = p.instances.filter((x) => x.id !== selected);
+              p.connections = p.connections.filter(
+                (c) => c.from !== selected && c.to !== selected,
+              );
+            });
+            close();
+          }}
+        >
+          <Trash2 size={16} /> Remove component
+        </button>
+      </div>
+      <div className="connections">
+        <strong>Graphic connections</strong>
+        <div>
+          <select
+            aria-label="Connection from"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          >
+            <option value="">From equipment</option>
+            {p.instances.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.tag}
+              </option>
             ))}
+          </select>
+          <ArrowRight size={17} />
+          <select
+            aria-label="Connection to"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          >
+            <option value="">To equipment</option>
+            {p.instances.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.tag}
+              </option>
+            ))}
+          </select>
+          <button
+            className="button small"
+            disabled={!from || !to || from === to}
+            onClick={() =>
+              edit((p) => {
+                if (!p.connections.some((c) => c.from === from && c.to === to))
+                  p.connections.push({ id: uid(), from, to });
+              })
+            }
+          >
+            Connect
+          </button>
+        </div>
+        {p.connections.map((c) => (
+          <div className="connection-chip" key={c.id}>
+            {p.instances.find((i) => i.id === c.from)?.tag} →{" "}
+            {p.instances.find((i) => i.id === c.to)?.tag}
+            <button
+              aria-label="Remove connection"
+              onClick={() =>
+                edit((p) => {
+                  p.connections = p.connections.filter((x) => x.id !== c.id);
+                })
+              }
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+function TemplateEditor({
+  assets,
+  templates,
+  template: t,
+  dirty,
+  setTemplate,
+  select,
+  save,
+  generate,
+  upload,
+  remove,
+  busy,
+  hasProject,
+}: {
+  assets: Asset[];
+  templates: Template[];
+  template: Template;
+  dirty: boolean;
+  setTemplate: (t: Template) => void;
+  select: (t: Template) => void;
+  save: () => void;
+  generate: () => void;
+  upload: (c: UploadContext) => void;
+  remove: () => void;
+  busy: boolean;
+  hasProject: boolean;
+}) {
+  const [cat, setCat] = useState("Fan");
+  const update = (f: (t: Template) => void) => {
+    const d = structuredClone(t);
+    f(d);
+    setTemplate(d);
+  };
+  const missing = t.slots.filter(
+    (s) => !assets.some((a) => a.id === s.assetId && a.category === s.category),
+  );
+  return (
+    <>
+      <div className="template-tabs">
+        {templates.map((x) => (
+          <button
+            className={t.id === x.id ? "active" : ""}
+            key={x.id}
+            onClick={() => select(x)}
+          >
+            <LayoutTemplate size={17} />
+            {x.name}
+          </button>
+        ))}
+      </div>
+      <section className="panel template-editor">
+        <div className="section-heading">
+          <div>
+            <h2>Template builder</h2>
+            <p>You choose every component. Nothing is added automatically.</p>
           </div>
           <span
             className={
-              "badge " + (p.sequenceApproved ? "green" : "amber-badge")
+              "readiness " + (!missing.length && t.slots.length ? "ready" : "")
             }
           >
-            {p.sequenceApproved ? (
-              <CheckCircle2 size={13} />
-            ) : (
-              <Clock3 size={13} />
-            )}{" "}
-            {p.sequenceApproved ? "Engineer approved" : "Needs review"}
+            {t.slots.length === 0
+              ? "No equipment yet"
+              : missing.length
+                ? `${missing.length} symbols needed`
+                : "Ready to generate"}
           </span>
         </div>
-        {tab === "sequence" && (
-          <div className="sequence-workspace">
-            <aside>
-              {Object.entries(p.sequence).map(([s, text], n) => (
-                <button
-                  className={active === s ? "selected" : ""}
-                  key={s}
-                  onClick={() => setSection(s)}
-                >
-                  <span>{String(n + 1).padStart(2, "0")}</span>
-                  {s}
-                  {text.trim() && <Check size={13} />}
-                </button>
-              ))}
-            </aside>
-            <div className="sequence-editor">
-              <span className="eyebrow">
-                EDITABLE REQUIREMENTS /{" "}
-                {String(Object.keys(p.sequence).indexOf(active) + 1).padStart(
-                  2,
-                  "0",
-                )}
-              </span>
-              <h2>{active}</h2>
-              <p>
-                Record behavior, interlocks, limits and source references.
-                Physical equipment order does not define operating logic.
-              </p>
-              <textarea
-                aria-label={`${active} sequence`}
-                placeholder={`Describe ${active.toLowerCase()} requirements from your SOP…\n\nInclude the source, required feedback, timeouts and unresolved assumptions.`}
-                value={p.sequence[active]}
-                onChange={(e) =>
-                  edit((d) => {
-                    d.sequence[active] = e.target.value;
-                    d.sequenceApproved = false;
-                  })
-                }
-              />
-              <div className="notice">
-                Source: engineer edit. You can ask the assistant to propose
-                changes after uploading your SOP. Its suggestions require
-                explicit review.
-              </div>
-            </div>
-          </div>
-        )}
-        {tab === "logic" && (
-          <div className="logic-editor">
-            <div className="panel-heading">
-              <div>
-                <h2>Control rules</h2>
-                <p>
-                  Explicit input, condition, output and delay. Rules form a
-                  review plan, not native compiled EBO code.
-                </p>
-              </div>
-              <button
-                className="button small"
-                onClick={() =>
-                  edit((d) => {
-                    d.rules.push({
-                      id: uid(),
-                      label: "New control rule",
-                      state: "Startup",
-                      input: "",
-                      op: "=",
-                      threshold: "1",
-                      output: "",
-                      value: "1",
-                      delay: "0",
-                      source: "User edit — confirm against SOP",
-                      approved: false,
-                    });
-                    d.sequenceApproved = false;
-                  })
-                }
-              >
-                <Plus size={14} />
-                Add rule
-              </button>
-            </div>
-            {p.rules.map((r) => {
-              const change = (k: keyof Rule, v: string | boolean) =>
-                edit((d) => {
-                  Object.assign(
-                    d.rules.find((x) => x.id === r.id)!,
-                    {
-                      [k]: v,
-                      ...(k !== "approved" ? { approved: false } : {}),
-                    },
-                  );
-                  d.sequenceApproved = false;
-                });
-              return (
-                <div className="logic-card" key={r.id}>
-                  <div className="logic-card-heading">
-                    <input
-                      aria-label="Rule name"
-                      value={r.label}
-                      onChange={(e) => change("label", e.target.value)}
-                    />
-                    <button
-                      className="icon-btn danger"
-                      onClick={() =>
-                        edit((d) => {
-                          d.rules = d.rules.filter((x) => x.id !== r.id);
-                          d.sequenceApproved = false;
-                        })
-                      }
-                      title="Remove rule"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                  <div className="form-grid three">
-                    <label>
-                      Operating state
-                      <select
-                        value={r.state}
-                        onChange={(e) => change("state", e.target.value)}
-                      >
-                        {Object.keys(p.sequence).map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
-                    </label>
-                    {pointSelect(
-                      r.input,
-                      (v) => change("input", v),
-                      "Input point",
-                    )}
-                    <label>
-                      Condition
-                      <div className="inline-inputs">
-                        <select
-                          value={r.op}
-                          onChange={(e) => change("op", e.target.value)}
-                        >
-                          {["=", "!=", ">", "<", ">=", "<="].map((op) => (
-                            <option key={op}>{op}</option>
-                          ))}
-                        </select>
-                        <input
-                          aria-label="Condition value"
-                          value={r.threshold}
-                          onChange={(e) => change("threshold", e.target.value)}
-                        />
-                      </div>
-                    </label>
-                    {pointSelect(
-                      r.output,
-                      (v) => change("output", v),
-                      "Output point",
-                    )}
-                    <label>
-                      Output value
-                      <input
-                        value={r.value}
-                        onChange={(e) => change("value", e.target.value)}
-                      />
-                    </label>
-                    <label>
-                      Delay (seconds)
-                      <input
-                        type="number"
-                        min="0"
-                        value={r.delay}
-                        onChange={(e) => change("delay", e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    Requirement source
-                    <input
-                      value={r.source}
-                      onChange={(e) => change("source", e.target.value)}
-                    />
-                  </label>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={r.approved}
-                      onChange={(e) => change("approved", e.target.checked)}
-                    />
-                    I reviewed this rule against its source
-                  </label>
-                </div>
-              );
-            })}
-            <div className="panel-heading">
-              <div>
-                <h2>Modulating / PID control</h2>
-                <p>
-                  Choose the specified process variable and actual modulating
-                  actuator. Gains and limits require engineering review.
-                </p>
-              </div>
-              <button
-                className="button small"
-                onClick={() =>
-                  edit((d) => {
-                    d.loops.push({
-                      id: uid(),
-                      label: "New PID loop",
-                      pv: "",
-                      actuator: "",
-                      setpoint: "",
-                      kp: "",
-                      ki: "",
-                      kd: "",
-                      min: "",
-                      max: "",
-                      source: "User edit — parameters not supplied",
-                      approved: false,
-                    });
-                    d.sequenceApproved = false;
-                  })
-                }
-              >
-                <Plus size={14} />
-                Add PID loop
-              </button>
-            </div>
-            {p.loops.map((l) => {
-              const change = (k: keyof Loop, v: string | boolean) =>
-                edit((d) => {
-                  Object.assign(
-                    d.loops.find((x) => x.id === l.id)!,
-                    {
-                      [k]: v,
-                      ...(k !== "approved" ? { approved: false } : {}),
-                    },
-                  );
-                  d.sequenceApproved = false;
-                });
-              return (
-                <div className="logic-card" key={l.id}>
-                  <div className="logic-card-heading">
-                    <input
-                      aria-label="PID loop name"
-                      value={l.label}
-                      onChange={(e) => change("label", e.target.value)}
-                    />
-                    <button
-                      className="icon-btn danger"
-                      title="Remove PID loop"
-                      onClick={() =>
-                        edit((d) => {
-                          d.loops = d.loops.filter((x) => x.id !== l.id);
-                          d.sequenceApproved = false;
-                        })
-                      }
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                  <div className="form-grid three">
-                    {pointSelect(
-                      l.pv,
-                      (v) => change("pv", v),
-                      "Process variable",
-                    )}
-                    {pointSelect(
-                      l.actuator,
-                      (v) => change("actuator", v),
-                      "Modulating actuator",
-                    )}
-                    {(
-                      ["setpoint", "kp", "ki", "kd", "min", "max"] as const
-                    ).map((k) => (
-                      <label key={k}>
-                        {
-                          {
-                            setpoint: "Setpoint",
-                            kp: "Proportional gain",
-                            ki: "Integral gain",
-                            kd: "Derivative gain",
-                            min: "Minimum output",
-                            max: "Maximum output",
-                          }[k]
-                        }
-                        <input
-                          type="number"
-                          value={l[k]}
-                          onChange={(e) => change(k, e.target.value)}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <label>
-                    Requirement source
-                    <input
-                      value={l.source}
-                      onChange={(e) => change("source", e.target.value)}
-                    />
-                  </label>
-                  <label className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={l.approved}
-                      onChange={(e) => change("approved", e.target.checked)}
-                    />
-                    I reviewed the variable, actuator, gains and limits
-                  </label>
-                </div>
-              );
-            })}
-            {!p.rules.length && !p.loops.length && (
-              <Empty
-                icon={Workflow}
-                title="Define the approved behavior"
-                text="Add actual control rules and PID loops based on your sequence. No reference program is copied or inferred from the drawing."
-              />
-            )}
-          </div>
-        )}
-        {tab === "questions" && (
-          <div className="questions-editor">
-            {p.openQuestions.map((q) => (
-              <div
-                className={"question " + (q.resolved ? "resolved" : "")}
-                key={q.id}
-              >
-                <label className="checkbox">
-                  <input
-                    type="checkbox"
-                    checked={q.resolved}
-                    onChange={(e) =>
-                      edit((d) => {
-                        d.openQuestions.find((x) => x.id === q.id)!.resolved =
-                          e.target.checked;
-                        d.sequenceApproved = false;
-                      })
-                    }
-                  />
-                  <span>
-                    <strong>{q.text}</strong>
-                    <small>{q.source}</small>
-                  </span>
-                </label>
-                <button
-                  className="icon-btn"
-                  title="Remove requirement"
-                  onClick={() =>
-                    edit((d) => {
-                      d.openQuestions = d.openQuestions.filter(
-                        (x) => x.id !== q.id,
-                      );
-                      d.sequenceApproved = false;
-                    })
-                  }
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ))}
-            <div className="inline-inputs">
-              <input
-                placeholder="Record a missing requirement or engineering assumption…"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-              />
-              <button
-                className="button"
-                disabled={!question.trim()}
-                onClick={() => {
-                  edit((d) => {
-                    d.openQuestions.push({
-                      id: uid(),
-                      text: question,
-                      source: "User edit",
-                      resolved: false,
-                    });
-                    d.sequenceApproved = false;
-                  });
-                  setQuestion("");
-                }}
-              >
-                <Plus size={15} />
-                Add
-              </button>
-            </div>
-            <label className="spaced">
-              Engineering notes & resolution record
-              <textarea
-                value={p.notes}
-                placeholder="Record source references, decisions and support points here…"
-                onChange={(e) =>
-                  edit((d) => {
-                    d.notes = e.target.value;
-                  })
-                }
-              />
-            </label>
-          </div>
-        )}
-        <div className="panel-bottom">
-          <span>
-            Approval is recorded as an engineering review, not an EBO
-            compilation result.
-          </span>
-          <label className="checkbox">
+        <div className="template-body">
+          <label className="template-name">
+            Template name
             <input
-              type="checkbox"
-              checked={p.sequenceApproved}
+              value={t.name}
+              placeholder="e.g. AHU"
+              maxLength={100}
               onChange={(e) =>
-                edit((d) => {
-                  d.sequenceApproved = e.target.checked;
+                update((t) => {
+                  t.name = e.target.value;
                 })
               }
             />
-            Approve current sequence & logic
           </label>
-        </div>
-      </section>
-    </>
-  );
-}
-function Assistant({
-  p,
-  status,
-  save,
-  dirty,
-  run,
-  refresh,
-}: {
-  p: Project;
-  status: Status;
-  save: () => Promise<Project | null>;
-  dirty: boolean;
-  run: Run;
-  refresh: (p: Project) => void;
-}) {
-  const [message, setMessage] = useState(""),
-    [proposal, setProposal] = useState<Proposal | null>(null),
-    [processing, setProcessing] = useState(false),
-    [applied, setApplied] = useState(false);
-  const send = () =>
-    run(async () => {
-      setProcessing(true);
-      try {
-        if (dirty) await save();
-        setProposal(
-          await api(`/projects/${p.id}/assistant`, {
-            method: "POST",
-            body: JSON.stringify({ message }),
-          }),
-        );
-        setApplied(false);
-      } finally {
-        setProcessing(false);
-      }
-    }, "Analyzing project");
-  return (
-    <div className="assistant-layout">
-      <section className="panel assistant-panel">
-        <div className="assistant-heading">
-          <span className="ai-icon">
-            <Sparkles size={24} />
-          </span>
-          <div>
-            <h2>Your engineering copilot</h2>
-            <span
-              className={
-                "connection-state " +
-                (status.assistant.connected ? "connected" : "")
-              }
-            >
-              <span />
-              {status.assistant.connected
-                ? "Server key configured · connection untested"
-                : "Disconnected · server API key required"}
-            </span>
-          </div>
-        </div>
-        <div className="notice">
-          This is a separate API assistant. It does not share this Codex/ChatGPT
-          conversation or its memory. Uploaded project text is included in
-          requests; image analysis and live documentation search are not
-          implemented.
-        </div>
-        {!proposal ? (
-          <div className="assistant-intro">
-            <Sparkles size={38} />
-            <h2>Ground the answer in your project.</h2>
-            <p>
-              Review operating requirements, identify contradictions and propose
-              sequence edits with sources and assumptions.
-            </p>
-            <div className="suggestion-grid">
-              {[
-                "Identify missing feedback and interlock requirements.",
-                "Review the sequence for contradictions.",
-                "Propose startup requirements for the selected equipment.",
-                "Explain the unresolved damper requirements.",
-              ].map((q) => (
-                <button key={q} onClick={() => setMessage(q)}>
-                  {q}
-                  <ArrowUpRight size={14} />
-                </button>
-              ))}
+          <div className="template-explainer">
+            <span className="step-number">1</span>
+            <div>
+              <h3>What does your system contain?</h3>
+              <p>
+                Add each component manually. We won't assume how your AHU is
+                arranged.
+              </p>
             </div>
           </div>
-        ) : (
-          <div className="proposal">
-            <span className="eyebrow">AI PROPOSAL / REVIEW REQUIRED</span>
-            <h3>{proposal.summary}</h3>
-            <h4>Sources</h4>
-            <ul>
-              {proposal.sources.map((s, n) => (
-                <li key={n}>{s}</li>
+          <div className="template-add">
+            <select
+              aria-label="New equipment category"
+              value={cat}
+              onChange={(e) => setCat(e.target.value)}
+            >
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
               ))}
-            </ul>
-            <h4>Engineering assumptions</h4>
-            {proposal.assumptions.length ? (
-              <ul>
-                {proposal.assumptions.map((s, n) => (
-                  <li key={n}>{s}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>None declared by the model. Review the source evidence.</p>
-            )}
-            {proposal.changes.map((c, n) => (
-              <div className="proposal-change" key={n}>
-                <strong>{c.section}</strong>
-                <div className="form-grid">
-                  <div>
-                    <small>CURRENT</small>
-                    <pre>{p.sequence[c.section] || "Not specified"}</pre>
+            </select>
+            <button
+              className="button"
+              disabled={t.slots.length >= 100}
+              onClick={() =>
+                update((t) => {
+                  let n = 1;
+                  while (t.slots.some((s) => s.label === cat + " " + n)) n++;
+                  t.slots.push({
+                    id: uid(),
+                    label: cat + " " + n,
+                    category: cat,
+                    assetId: null,
+                    x: 60 + (t.slots.length % 5) * 290,
+                    y: 100 + (Math.floor(t.slots.length / 5) % 4) * 210,
+                    width: 180,
+                    height: 120,
+                    rotation: 0,
+                  });
+                })
+              }
+            >
+              <Plus size={17} /> Add equipment
+            </button>
+          </div>
+          {!t.slots.length && (
+            <div className="empty-small">
+              For example: add a Fan, then upload or choose the Fan TGML you
+              want to use.
+            </div>
+          )}
+          <div className="template-rows">
+            {t.slots.map((s, n) => (
+              <div className="template-row" key={s.id}>
+                <span className="slot-number">
+                  {String(n + 1).padStart(2, "0")}
+                </span>
+                <div className="slot-main">
+                  <div className="slot-labels">
+                    <label>
+                      Equipment label
+                      <input
+                        aria-label={`Equipment label ${n + 1}`}
+                        value={s.label}
+                        maxLength={100}
+                        onChange={(e) =>
+                          update((t) => {
+                            t.slots[n].label = e.target.value;
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Category
+                      <select
+                        aria-label={`Equipment category ${n + 1}`}
+                        value={s.category}
+                        onChange={(e) =>
+                          update((t) => {
+                            t.slots[n].category = e.target.value;
+                            t.slots[n].assetId = null;
+                          })
+                        }
+                      >
+                        {categories.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
-                  <div>
-                    <small>PROPOSED</small>
-                    <pre>{c.text}</pre>
+                  <div className="slot-symbol">
+                    <select
+                      aria-label={`TGML symbol ${n + 1}`}
+                      value={
+                        assets.some((a) => a.id === s.assetId)
+                          ? s.assetId || ""
+                          : ""
+                      }
+                      onChange={(e) =>
+                        update((t) => {
+                          t.slots[n].assetId = e.target.value || null;
+                        })
+                      }
+                    >
+                      <option value="">Choose your {s.category} symbol</option>
+                      {assets
+                        .filter((a) => a.category === s.category)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      className="button small"
+                      onClick={() =>
+                        upload({
+                          category: s.category,
+                          name: s.label,
+                          slotId: s.id,
+                        })
+                      }
+                    >
+                      <Upload size={15} /> Add {s.category} TGML
+                    </button>
                   </div>
+                  <details>
+                    <summary>Position, size & rotation</summary>
+                    <div className="slot-geometry">
+                      {(["x", "y", "width", "height", "rotation"] as const).map(
+                        (k) => (
+                          <label key={k}>
+                            {k}
+                            <input
+                              aria-label={`${k} equipment ${n + 1}`}
+                              type="number"
+                              value={s[k]}
+                              onChange={(e) =>
+                                update((t) => {
+                                  t.slots[n][k] = Number(e.target.value);
+                                })
+                              }
+                            />
+                          </label>
+                        ),
+                      )}
+                    </div>
+                  </details>
+                </div>
+                <div className="slot-actions">
+                  <button
+                    className="icon-button"
+                    aria-label={`Move equipment ${n + 1} up`}
+                    disabled={n === 0}
+                    onClick={() =>
+                      update((t) => {
+                        [t.slots[n - 1], t.slots[n]] = [
+                          t.slots[n],
+                          t.slots[n - 1],
+                        ];
+                      })
+                    }
+                  >
+                    ↑
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Remove equipment ${n + 1}`}
+                    onClick={() =>
+                      update((t) => {
+                        t.slots.splice(n, 1);
+                        t.connections = t.connections.filter(
+                          (c) => c.from !== s.id && c.to !== s.id,
+                        );
+                      })
+                    }
+                  >
+                    <Trash2 size={17} />
+                  </button>
                 </div>
               </div>
             ))}
-            {proposal.questions.length > 0 && (
-              <>
-                <h4>Unresolved questions</h4>
-                <ul>
-                  {proposal.questions.map((s, n) => (
-                    <li key={n}>{s}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <div className="row-actions">
-              <button className="button" onClick={() => setProposal(null)}>
-                Discard proposal
+          </div>
+          <div className="template-explainer">
+            <span className="step-number">2</span>
+            <div>
+              <h3>Arrange and connect your graphic</h3>
+              <p>
+                Arrange uses your equipment order. Connections are explicit
+                graphic lines.
+              </p>
+            </div>
+          </div>
+          <div className="template-layout-actions">
+            <button
+              className="button small"
+              disabled={!t.slots.length}
+              onClick={() =>
+                update((t) => {
+                  const columns = Math.min(
+                    10,
+                    Math.max(1, Math.ceil(Math.sqrt(t.slots.length * 1.6))),
+                  );
+                  const rows = Math.ceil(t.slots.length / columns);
+                  const width = Math.min(
+                    180,
+                    (1480 - (columns - 1) * 30) / columns,
+                  );
+                  const height = Math.min(120, (840 - (rows - 1) * 45) / rows);
+                  t.slots.forEach((s, n) => {
+                    s.x = Math.round(60 + (n % columns) * (width + 30));
+                    s.y = Math.round(
+                      80 + Math.floor(n / columns) * (height + 45),
+                    );
+                    s.width = Math.floor(width);
+                    s.height = Math.floor(height);
+                    s.rotation = 0;
+                  });
+                })
+              }
+            >
+              Arrange in equipment order
+            </button>
+            <button
+              className="button small"
+              disabled={t.slots.length < 2}
+              onClick={() =>
+                update((t) => {
+                  t.connections = t.slots
+                    .slice(1)
+                    .map((s, n) => ({ from: t.slots[n].id, to: s.id }));
+                })
+              }
+            >
+              Connect in equipment order
+            </button>
+            <button
+              className="text-button"
+              disabled={!t.connections.length}
+              onClick={() =>
+                update((t) => {
+                  t.connections = [];
+                })
+              }
+            >
+              Clear connections
+            </button>
+          </div>
+          {t.connections.length > 0 && (
+            <div className="template-connections">
+              {t.connections.map((c, n) => (
+                <span key={n}>
+                  {t.slots.find((s) => s.id === c.from)?.label} →{" "}
+                  {t.slots.find((s) => s.id === c.to)?.label}
+                  <button
+                    aria-label={`Remove template connection ${n + 1}`}
+                    onClick={() =>
+                      update((t) => {
+                        t.connections.splice(n, 1);
+                      })
+                    }
+                  >
+                    <X size={14} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="template-bottom">
+            <div>
+              {t.id && (
+                <button
+                  className="icon-button"
+                  aria-label="Delete template"
+                  onClick={remove}
+                >
+                  <Trash2 size={18} />
+                </button>
+              )}
+              <span>
+                {dirty
+                  ? "Unsaved template changes"
+                  : "Saved templates are available in every graphic."}
+              </span>
+            </div>
+            <div>
+              <button className="button" disabled={busy} onClick={save}>
+                <Save size={17} /> Save template
               </button>
               <button
                 className="button primary"
                 disabled={
-                  applied ||
-                  (!proposal.changes.length && !proposal.questions.length)
+                  busy || !t.id || dirty || !hasProject || !t.slots.length
                 }
-                onClick={() =>
-                  run(async () => {
-                    if (dirty) await save();
-                    refresh(
-                      await api(`/projects/${p.id}/assistant/apply`, {
-                        method: "POST",
-                        body: JSON.stringify(proposal),
-                      }),
-                    );
-                    setApplied(true);
-                  })
-                }
+                onClick={generate}
               >
-                <Check size={14} />
-                {applied
-                  ? "Applied · revision saved"
-                  : "Apply reviewed changes"}
+                <Sparkles size={17} /> Generate graphic
               </button>
             </div>
-          </div>
-        )}
-        <div className="assistant-composer">
-          <textarea
-            aria-label="Assistant request"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder={
-              status.assistant.connected
-                ? "Ask about your project or request a sequence change…"
-                : "Configure a server API key to enable project analysis…"
-            }
-          />
-          <div>
-            <span>
-              <LockKeyhole size={12} />
-              Server-side connection · changes require review
-            </span>
-            <button
-              className="button primary small"
-              disabled={
-                !status.assistant.connected || processing || !message.trim()
-              }
-              onClick={send}
-            >
-              {processing ? (
-                <LoaderCircle className="spin" size={14} />
-              ) : (
-                <ArrowRight size={14} />
-              )}{" "}
-              {processing ? "Analyzing" : "Send request"}
-            </button>
           </div>
         </div>
       </section>
-      <aside className="panel assistant-context">
-        <span className="eyebrow">PROJECT CONTEXT</span>
-        <h3>Connected to your work</h3>
-        {[
-          ["References", p.documents.length],
-          ["Selected equipment", p.instances.length],
-          ["I/O points", p.points.length],
-          [
-            "Sequence sections",
-            Object.values(p.sequence).filter(Boolean).length,
-          ],
-        ].map(([label, count]) => (
-          <div key={label}>
-            <span>{label}</span>
-            <strong>{count}</strong>
-          </div>
-        ))}
-        <hr />
-        <h4>Connection requirements</h4>
+      <div className="design-note">
+        <MessageSquare size={20} />
         <p>
-          Set <code>OPENAI_API_KEY</code> in your hosting provider’s secure
-          server environment. Optional: <code>OPENAI_MODEL</code>.
+          After saving, type <strong>Generate {t.name || "AHU"}</strong> in the
+          chatbot. Generation replaces the current canvas; its previous state is
+          kept in History. You can save incomplete templates and add missing
+          TGML symbols later.
         </p>
-        <p>
-          Never put credentials in the browser or project files. Restart the
-          server after configuration.
-        </p>
-        <a
-          className="text-button"
-          href="https://ecostruxure-building-help.se.com/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Official EBO documentation <ArrowUpRight size={13} />
-        </a>
-        <small>
-          Documentation opens separately. No automated search or authenticated
-          tools for this chat are configured.
-        </small>
-      </aside>
-    </div>
+      </div>
+    </>
   );
 }
-function Validation({
-  p,
-  save,
-  dirty,
-  run,
+function Chat({
+  assets,
+  messages,
+  busy,
+  enabled,
+  ai,
+  templates,
+  send,
+  settings,
+  close,
+  openTemplates,
+  upload,
 }: {
-  p: Project;
-  save: () => Promise<Project | null>;
-  dirty: boolean;
-  run: Run;
+  assets: Asset[];
+  messages: Message[];
+  busy: boolean;
+  enabled: boolean;
+  ai: AIConfig;
+  templates: Template[];
+  send: (s: string) => Promise<void>;
+  settings: () => void;
+  close: () => void;
+  openTemplates: () => void;
+  upload: (c: UploadContext) => void;
 }) {
-  const [report, setReport] = useState<Report | null>(null),
-    [filter, setFilter] = useState("all");
-  const validate = () =>
-    run(async () => {
-      if (dirty) await save();
-      setReport(await api(`/projects/${p.id}/validation`));
-    }, "Validating");
+  const [text, setText] = useState("");
+  const messageBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    validate();
-  }, []);
+    const box = messageBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [messages, busy]);
   return (
-    <>
-      <div className="validation-stages">
-        {[
-          {
-            n: "01",
-            title: "Generate files",
-            text: "TGML, schedule, SOP, project and block plan",
-            status: "Available",
-            icon: ArrowDownToLine,
-          },
-          {
-            n: "02",
-            title: "Structural review",
-            text: "Mappings, types, rules and open requirements",
-            status: report
-              ? `${report.errors} errors · ${report.warnings} warnings`
-              : "Run check",
-            icon: ClipboardCheck,
-          },
-          {
-            n: "03",
-            title: "EBO import & compile",
-            text: `Target ${p.version} / ${p.controller}`,
-            status: "Not tested",
-            icon: Blocks,
-          },
-          {
-            n: "04",
-            title: "Simulation & commissioning",
-            text: "Behavior, safety interfaces and site checks",
-            status: "Pending",
-            icon: Activity,
-          },
-        ].map((s) => (
-          <div className="validation-stage" key={s.n}>
-            <span>
-              {s.n}
-              <s.icon size={18} />
-            </span>
-            <h3>{s.title}</h3>
-            <p>{s.text}</p>
-            <strong className="badge">{s.status}</strong>
-          </div>
-        ))}
+    <aside className="chat-panel">
+      <div className="chat-header">
+        <span className="chat-avatar">
+          <Sparkles size={22} />
+        </span>
+        <div>
+          <h3>Graphics assistant</h3>
+          <small>
+            {ai.configured
+              ? "AI configured · verified on request"
+              : "Template assistant · AI not connected"}
+          </small>
+        </div>
+        <button
+          className="icon-button"
+          aria-label="Chat settings"
+          onClick={settings}
+        >
+          <Settings2 size={20} />
+        </button>
+        <button
+          className="icon-button chat-close"
+          aria-label="Close graphics chat"
+          onClick={close}
+        >
+          <X size={20} />
+        </button>
       </div>
-      <div className="two-col validation-columns">
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Validation report</h2>
-              <p>
-                {report
-                  ? "Checked " + new Date(report.checkedAt).toLocaleString()
-                  : "Check the current saved design"}
-              </p>
+      <div className="chat-scope">
+        <Check size={15} /> Your library · Your templates · TGML graphics
+      </div>
+      <div className="chat-messages" ref={messageBox}>
+        {!messages.length && (
+          <div className="chat-welcome">
+            <span className="chat-welcome-icon">
+              <MessageSquare size={32} />
+            </span>
+            <h2>Let's build your graphic.</h2>
+            <p>
+              Tell me what to generate. I'll use your saved template and the
+              TGML symbols you chose.
+            </p>
+            <div className="chat-example">
+              <span>You ask</span>
+              <strong>“Generate AHU”</strong>
+              <p>Missing a fan symbol? I'll ask you to upload it first.</p>
             </div>
-            <button className="button small" onClick={validate}>
-              <ClipboardCheck size={14} />
-              Run checks
+            <button className="button" onClick={openTemplates}>
+              <LayoutTemplate size={17} /> Define my first template
             </button>
           </div>
-          <div className="category-tabs report-tabs">
-            {["all", "error", "warning", "pending"].map((f) => (
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className={"chat-message " + m.role}>
+            {m.role === "assistant" && (
+              <div className="message-label">
+                <Sparkles size={14} />
+                {m.mode === "ai" ? "AI assistant" : "Template assistant"}
+              </div>
+            )}
+            <p>{m.content}</p>
+            {m.missing && (
+              <div className="missing-symbols">
+                {m.missing
+                  .filter((s) => {
+                    const current = templates
+                      .find((t) => t.id === m.templateId)
+                      ?.slots.find((slot) => slot.id === s.id);
+                    return (
+                      current &&
+                      !assets.some(
+                        (a) =>
+                          a.id === current.assetId &&
+                          a.category === current.category,
+                      )
+                    );
+                  })
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      disabled={busy}
+                      onClick={() =>
+                        upload({
+                          category: s.category,
+                          name: s.label,
+                          templateId: m.templateId,
+                          slotId: s.id,
+                        })
+                      }
+                    >
+                      <Upload size={17} />
+                      <span>
+                        Add {s.label} TGML
+                        <small>{s.category} symbol needed</small>
+                      </span>
+                      <Plus size={16} />
+                    </button>
+                  ))}
+                <button className="text-button" onClick={openTemplates}>
+                  Choose existing symbols in Templates <ArrowRight size={14} />
+                </button>
+                <button
+                  className="button small"
+                  disabled={
+                    busy ||
+                    !enabled ||
+                    !templates.some((t) => t.id === m.templateId)
+                  }
+                  onClick={() =>
+                    send(
+                      "Generate " +
+                        templates.find((t) => t.id === m.templateId)?.name,
+                    )
+                  }
+                >
+                  Try generation again
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+        {busy && (
+          <div className="chat-thinking">
+            <LoaderCircle size={17} className="spin" /> Working on your request…
+          </div>
+        )}
+      </div>
+      <div className="chat-composer">
+        {templates.length > 0 && (
+          <div className="chat-shortcuts">
+            {templates.slice(0, 4).map((t) => (
               <button
-                className={filter === f ? "selected" : ""}
-                key={f}
-                onClick={() => setFilter(f)}
+                key={t.id}
+                disabled={busy || !enabled}
+                onClick={() => send("Generate " + t.name)}
               >
-                {f === "all"
-                  ? "All findings"
-                  : f === "pending"
-                    ? "Pending tests"
-                    : f + "s"}
+                <Sparkles size={14} /> {t.name}
               </button>
             ))}
           </div>
-          {dirty && (
-            <div className="notice amber">
-              Unsaved edits exist. Run checks again to validate the current
-              design.
-            </div>
-          )}
-          <div className="findings">
-            {report?.issues
-              .filter((i) => filter === "all" || i.severity === filter)
-              .map((i, n) => (
-                <div className={"finding " + i.severity} key={n}>
-                  <span>
-                    {i.severity === "error" ? (
-                      <CircleHelp size={17} />
-                    ) : i.severity === "warning" ? (
-                      <CircleHelp size={17} />
-                    ) : (
-                      <Clock3 size={17} />
-                    )}
-                  </span>
-                  <div>
-                    <small>
-                      {i.area} · {i.severity}
-                    </small>
-                    <p>{i.message}</p>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </section>
-        <aside className="panel export-panel">
-          <span className="eyebrow">REVIEW PACKAGE</span>
-          <h2>Take the design forward</h2>
-          <p>
-            Download editable engineering artifacts with the current limitations
-            included.
-          </p>
-          <ul className="export-files">
-            {[
-              ["graphic.tgml", "Selected authentic component subtrees"],
-              ["binding-schedule.csv", "Instance-local mapping schedule"],
-              ["sequence.md", "Editable operating requirements"],
-              ["function-block-plan.json", "Engineering plan · not native AUT"],
-              ["validation.json", "Structural findings & pending checks"],
-              ["project.json", "Complete saved project configuration"],
-              [
-                "EBO-IMPORT-CHECKLIST.md",
-                "Concrete import & verification steps",
-              ],
-            ].map(([name, desc]) => (
-              <li key={name}>
-                <FileText size={16} />
-                <span>
-                  <strong>{name}</strong>
-                  <small>{desc}</small>
-                </span>
-                <Check size={13} />
-              </li>
-            ))}
-          </ul>
-          <div className="notice amber">
-            This package is a design review export. No verified AUT serializer
-            or EBO compiler is available. Resolve errors before implementing or
-            commissioning the design.
-          </div>
-          <button
-            className="button primary"
-            onClick={() =>
-              run(async () => {
-                if (dirty) await save();
-                const res = await fetch(`/api/projects/${p.id}/export`);
-                if (!res.ok)
-                  throw Error((await res.json()).error || "Export failed");
-                const url = URL.createObjectURL(await res.blob());
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = "ebo-review-package.zip";
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }, "Generating export")
+        )}
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!text.trim()) return;
+            const message = text;
+            setText("");
+            await send(message);
+          }}
+        >
+          <textarea
+            aria-label="Graphics chat message"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={
+              enabled
+                ? "e.g. Generate AHU…"
+                : "Create a graphic to start chatting"
             }
+            maxLength={4000}
+            disabled={busy || !enabled}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button
+            aria-label="Send chat message"
+            disabled={!text.trim() || busy || !enabled}
           >
-            <ArrowDownToLine size={16} />
-            Download review package
+            <Send size={20} />
           </button>
-          <small className="muted">
-            Original uploaded references stay on the server and can be
-            downloaded individually.
-          </small>
-        </aside>
+        </form>
+        <small>
+          Generation uses your saved template.{" "}
+          <button onClick={settings}>Chat settings</button>
+        </small>
       </div>
+    </aside>
+  );
+}
+function AISettings({
+  config,
+  busy,
+  save,
+  remove,
+}: {
+  config: AIConfig;
+  busy: boolean;
+  save: (key: string, model: string) => void;
+  remove: () => void;
+}) {
+  const [key, setKey] = useState(""),
+    [model, setModel] = useState(config.model);
+  return (
+    <>
+      <span className="eyebrow">GRAPHICS CHAT</span>
+      <h2>Chat settings</h2>
+      <p>
+        Template generation works without an AI key. Add your own OpenAI API key
+        for open-ended graphics advice.
+      </p>
+      <div className="inline-note">
+        <Sparkles size={19} />
+        {config.configured
+          ? "Key configured. It is verified when a chat request is sent."
+          : "AI is not connected. Template commands are ready."}
+      </div>
+      {config.canConfigure ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(key, model);
+          }}
+        >
+          <label>
+            OpenAI API key
+            <input
+              type="password"
+              autoComplete="off"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="Paste your own API key"
+              required
+              minLength={16}
+            />
+          </label>
+          <label>
+            Model
+            <input
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              required
+              maxLength={100}
+            />
+          </label>
+          <p className="settings-note">
+            The key is stored on this PC and sent only to OpenAI by the local
+            server. AI chat sends your messages and library/template names to
+            OpenAI. Your API account may incur usage charges. This chatbot has
+            its own history; it does not share this conversation.
+          </p>
+          <button className="button primary" disabled={busy}>
+            Save AI settings
+          </button>
+          {config.configured && (
+            <button
+              className="text-button"
+              type="button"
+              disabled={busy}
+              onClick={remove}
+            >
+              Remove saved key
+            </button>
+          )}
+        </form>
+      ) : (
+        <p>
+          AI credentials can be changed only from the local browser on the PC
+          running EBO Studio.
+        </p>
+      )}
     </>
   );
 }

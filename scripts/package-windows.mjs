@@ -180,7 +180,7 @@ async function main() {
   await rm(path.join(stage, "package-lock.json"), { force: true });
   await writeFile(
     path.join(stage, "START-HERE.txt"),
-    "EBO STUDIO - WINDOWS LOCAL PC\r\n\r\n1. Extract the entire ZIP using Extract All.\r\n2. Double-click START-EBO-STUDIO.cmd in this folder.\r\n3. Keep the console window open; your browser opens automatically.\r\n4. Create your account with an email and a password of at least 12 characters.\r\n\r\nNo hosting token or EBO setup code is needed for local use.\r\nNode.js and application dependencies are already included.\r\nProjects are stored under %LOCALAPPDATA%\\EBOStudio\\data.\r\nStop the application before copying that entire data folder for backup.\r\nRead LOCAL-PC.md for details.\r\n",
+    "EBO STUDIO - GRAPHICS V2 - WINDOWS LOCAL PC\r\n\r\n1. Extract the entire ZIP using Extract All.\r\n2. Double-click START-EBO-STUDIO.cmd in this folder.\r\n3. Keep the console window open; your browser opens automatically.\r\n4. Sign in to your existing account, or create your first account with a password of at least 12 characters.\r\n\r\nStop the old application console before starting this version.\r\nIn My symbol library, add your actual TGML files. Define a template such as AHU, then type Generate AHU in Graphics chat.\r\nNo hosting token or EBO setup code is needed for local use.\r\nNode.js and application dependencies are already included.\r\nProjects are stored under %LOCALAPPDATA%\\EBOStudio\\data.\r\nStop the application before copying that entire data folder for backup.\r\nRead LOCAL-PC.md for details.\r\n",
   );
   await writeFile(
     path.join(stage, "build-info", "runtime-integrity.json"),
@@ -212,7 +212,7 @@ async function main() {
     }
   }
   await add(stage);
-  const output = path.join(release, "EBO-Studio-Windows-x64.zip");
+  const output = path.join(release, "EBO-Graphics-Studio-v2-Windows-x64.zip");
   console.log("Creating portable Windows ZIP...");
   const bytes = await zip.generateAsync({
     type: "nodebuffer",
