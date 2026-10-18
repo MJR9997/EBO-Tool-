@@ -1,0 +1,16 @@
+node_modules/
+dist/
+data/
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+*.log
+
+*.tsbuildinfo
+
+.wrangler/
+.dev.vars
+.dev.vars.*
+wrangler.deploy.json

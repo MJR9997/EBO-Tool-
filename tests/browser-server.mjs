@@ -1,0 +1,10 @@
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+process.env.DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "ebo-browser-"));
+process.env.PORT = "34722";
+process.env.HOST = "127.0.0.1";
+process.env.NODE_ENV = "production";
+process.env.OPENAI_API_KEY = "";
+process.env.BOOTSTRAP_TOKEN = "";
+await import("../server/index.mjs");
