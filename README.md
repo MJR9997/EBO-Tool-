@@ -1,61 +1,89 @@
-# EBO Studio — Graphics workspace
+# EBO Studio
 
-A local PC workspace for **manually building your own TGML symbol library**, defining reusable equipment graphics, and generating them through an integrated chatbot. The current interface is graphics only. It follows the supplied visual reference: navy navigation, a slate-blue header, larger self-hosted fonts, summary cards, and spacious rounded panels.
+A local web workspace for building **TGML graphics for Schneider Electric EcoStruxure™ Building Operation (EBO)**. Keep your own TGML symbol library, define reusable equipment templates, generate graphics from simple chat commands, and export TGML files ready to open in EBO Graphics Editor.
 
-This is an independent engineering aid, not a Schneider Electric product. No Schneider symbol library or production equipment is bundled. You supply the actual TGML files and define your system's equipment.
+> EBO Studio is an independent engineering aid. It is **not** a Schneider Electric product, and no Schneider symbol library or production equipment graphics are bundled — you supply your own TGML files and define your own equipment.
 
-## Run on your Windows PC
+## The problem
 
-Download the **Graphics v2** portable ZIP from the private repository download branch, use **Extract All**, open the extracted `EBO-Studio` folder, and double-click **START-EBO-STUDIO.cmd**. Keep the console window open while using the website. Node.js and the application dependencies are included. No Cloudflare account, separate Node installation, or EBO setup code is required.
+Graphics work in EBO is repetitive and manual. Engineers rebuild similar equipment pages — air handling units, fans, dampers, filters, coils, sensors — one by one in EBO Graphics Editor, re-placing the same symbols and re-typing the same labels for every project, with no easy reuse from one job to the next.
 
-Use the same existing account when updating. Projects, the new shared library, templates, chat history, and optional AI settings live under `%LOCALAPPDATA%\EBOStudio\data`, outside the extracted application folder. Back up this entire directory with the app stopped before updating. Do not delete it. See [LOCAL-PC.md](LOCAL-PC.md).
+EBO Studio tackles that repetition: build a symbol library and equipment templates **once**, then generate consistent graphics from them in seconds, on every project.
 
-## Graphics workflow
+## Features
 
-1. Create a graphic with a name you choose.
-2. In **My symbol library**, click **Add TGML symbol**. Enter the symbol name and category yourself; upload your TGML file and select the actual Component to save. A selected parent includes its nested components. Repeat for your fan, damper, filter, coil, sensors, and other equipment. The library is shared across your graphics and private to your account.
-3. Add library symbols to the canvas. Drag to position them; select a component to enter its equipment label, position, size, and rotation. Duplicate or remove components and define graphic connections manually. Save your edits.
-4. In **Templates**, name a template such as `AHU` and add every equipment row manually. Choose its category, label, and TGML variant. No AHU topology, equipment quantities, I/O, or control sequence is inferred. Templates can be saved with missing symbols so the chatbot can request them. Arrange/connect explicitly, edit coordinates, or use **Save canvas as template** to reuse a layout you have drawn.
-5. Type **Generate AHU** in **Graphics chat**. The exact saved template name is matched without needing an AI key. Missing symbols produce specific upload requests and leave the current canvas intact. Adding a symbol through such a request assigns it to that template row. Press **Try generation again** after completing the library.
-6. A complete template generates directly on the current canvas, replacing its contents. The previous canvas is recorded in **Graphic history** before generation; restore it there if needed. Library items are copied into the project, so later removal from the shared library does not destroy an existing graphic.
-7. Choose **Export TGML** to download `graphic.tgml` directly. This graphics workflow does not produce AUT, function-block programs, SOP documents, or I/O schedules.
+- **Your own TGML symbol library** — upload TGML files, select the component to save (a selected parent includes its nested components), and give each symbol your own name and category. The library is shared across your graphics and private to your account.
+- **Visual canvas editor** — place library symbols on the canvas, drag to position them, and set each component's equipment label, position, size and rotation. Duplicate or remove components and draw graphic connections manually (up to 250 components per graphic).
+- **Reusable equipment templates** — define a template such as `AHU` as rows of library symbols with their labels and TGML variants (up to 100 rows), or save a canvas you have drawn as a template.
+- **Chat-driven generation** — the built-in template assistant works fully offline with no API key. Type `Generate AHU` and it checks the template's required symbols, asks you to upload any that are missing, and generates the graphic on the canvas only when the template is complete. The previous canvas is kept in **Graphic history**, so generation is always reversible.
+- **TGML export** — download the finished graphic as a `.tgml` file. Original component XML, nested content, bindings, converters, scripts and supported root dependencies are preserved semantically, and every placed instance gets its own root component name.
+- **Optional AI assistant** — for open-ended graphics advice you can plug in your own OpenAI API key. The key is stored server-side only and is never exposed to the frontend. Template generation does not need it.
+- **Accounts and local data** — registration closes after the first account; projects, library and templates are owned per account. On the Windows package your data lives outside the app folder (`%LOCALAPPDATA%\EBOStudio\data`), so updating the app never touches your work.
 
-Templates retain independent component labels and placement. Multiple graphics can reuse the same library and template. The canvas supports up to 250 components; a template supports up to 100 rows. Physical connections are graphics lines, not operating logic.
+## Tech stack
 
-## Integrated chatbot and optional AI
+- **Frontend:** React 19, TypeScript, Vite 7
+- **Backend:** Node.js 24, Express 5, Zod validation; SQLite storage for the local/Node deployment
+- **Also in the repo:** an optional Cloudflare Workers deployment (Worker + D1 + R2, currently paused — see [CLOUDFLARE.md](CLOUDFLARE.md)) and a `Dockerfile` for the Node server
+- **Tests:** Node's built-in test runner and Playwright
 
-The chatbot has two clearly identified modes:
+## Run it
 
-- **Template assistant:** available offline with no API key. It recognizes commands such as `Generate AHU` or `Please generate the AHU graphic`, checks your template's required symbols, requests missing TGML, and generates only the complete user-defined template. Unknown names prompt you to define a template first.
-- **AI assistant:** optional open-ended graphics advice through OpenAI. Open **Chat settings** from the local browser and enter your own API key and model. The key is saved server-side as `graphics-ai.json` inside the private data directory with restrictive file permissions where supported. The frontend never receives the saved key. Saving marks it configured; a real provider request verifies whether the key/model works. Environment `OPENAI_API_KEY` and `OPENAI_MODEL` remain supported as fallback settings. API usage may incur charges on your account.
+### Portable Windows package (no Node.js install needed)
 
-AI advice sends chat messages and library/template metadata to OpenAI, excluding original TGML XML and credentials from the conversation payload. It cannot create library symbols or execute changes from arbitrary model-generated actions. Canvas generation is restricted to an explicit named-template command. Provider failures leave the canvas unchanged. Chat history is persisted per graphic, with the latest 100 messages retained; the last 12 messages are used as AI context. This chatbot does not inherit this ChatGPT conversation, browse external websites, or perform EBO runtime validation.
+The Windows package bundles Node.js and the production dependencies. Extract the ZIP, open the `EBO-Studio` folder and double-click **START-EBO-STUDIO.cmd**; the app opens in your browser on `127.0.0.1`. Full instructions, data locations and update steps are in [LOCAL-PC.md](LOCAL-PC.md).
 
-## TGML handling and review
-
-Original selected Component XML, nested content, bindings, converters, scripts and supported root dependencies are preserved semantically in the generated TGML. Each instance gets an independent root component name. The static browser preview sanitizes supported geometry, never executes TGML scripts, and does not reproduce every EBO feature or animation. External images, cross-component references, root dependencies, transforms, and resizing require review in EBO Graphics Editor. A graphic currently uses a 1600 × 1000 export canvas.
-
-TGML uploads are limited to 12 MB. Malformed XML, DTDs and entities are rejected. Choose a TGML export with Component elements; symbols are never invented from an image. Original files are retained in the private library. Actual user symbols have not been provided in this session; automated checks use synthetic fixtures only. **No actual EBO import or runtime validation has been performed.**
-
-Existing project data and earlier engineering APIs remain available for compatibility, but the current interface and chatbot expose only the graphics workflow. Existing project symbols remain usable on their canvases; add the corresponding TGML to the new shared library before using them in a reusable template. The earlier Cloudflare Worker does not implement the new shared graphics routes; this version targets the local Node server and portable Windows package. Cloudflare deployment remains paused.
-
-## Development and verification
-
-Requires Node.js 24 or later. Use the existing checkout, with no additional worktree:
+You can build the package from source with:
 
 ```sh
-npm ci --cache /workspace/.npm-cache --no-audit --no-fund
+npm run package:windows
+```
+
+### From source (Windows, macOS or Linux)
+
+Requires Node.js 24 or later:
+
+```sh
+npm ci
 npm run build
 npm run local
 ```
 
-The local launcher uses a free loopback port, opens the browser, and preserves per-user data. `npm run dev` runs Vite with the same authenticated Node backend. `npm start` starts the production backend; build first. Account registration closes after the first account; use a password of at least 12 characters. Hosted remote bootstrap is locked unless explicitly configured. Authentication, project/library/template ownership, session cookies, same-origin checks, and upload restrictions apply to the new graphics routes.
+`npm run local` picks a free loopback port, uses the persistent per-user data directory and opens your browser. For development, `npm run dev` runs Vite with the same authenticated Node backend; `npm start` starts the production backend (build first).
+
+### Docker
+
+```sh
+docker build -t ebo-studio .
+docker run -p 3000:3000 -v ebo-data:/app/data ebo-studio
+```
+
+Configuration is through environment variables — see `.env.example`. Never commit a real `.env` file or a real API key.
+
+## Workflow in short
+
+1. Add your TGML symbols in **My symbol library** (name and category are yours to choose).
+2. Define a **Template** (for example `AHU`) from those symbols, or save a drawn canvas as a template.
+3. In **Graphics chat**, type `Generate AHU`. Upload any symbols the assistant asks for, then generate.
+4. Adjust the result on the canvas if needed, and choose **Export TGML**.
+
+## Limitations — read before relying on output
+
+- The browser preview is a static, sanitised rendering: it never executes TGML scripts and does not reproduce every EBO feature or animation. **Always review generated TGML in EBO Graphics Editor**; external images, cross-component references and resizing need checking there.
+- No EBO import or runtime validation is performed by this tool.
+- This graphics workflow does **not** produce AUT/function-block programs, sequences of operation, or I/O schedules. (Earlier engineering project APIs from the original build remain in the codebase for compatibility, but the interface exposes the graphics workflow.)
+- TGML uploads are limited to 12 MB; malformed XML, DTDs and entities are rejected.
+
+## Development and verification
 
 ```sh
 npm run build
 npm test
 EBO_PLATFORM=local npm run test:browser
-npm run package:windows
 ```
 
-Tests exercise manual imports, missing-symbol requests, generation, persistent chat/library reuse across graphics, account isolation, secure key storage, retained TGML scripts/dependencies, exports, browser interaction, responsive layout, and launcher persistence. AI transport/schema validation uses a mocked provider; a real AI connection requires the user's own credential. The assembled Windows package's application workflow is exercised with Linux Node in the build environment; execution of `node.exe` and desktop browser opening on Windows remain untested.
+Tests cover symbol import, missing-symbol requests, generation, library/template reuse across graphics, account isolation, secure key storage, retained TGML scripts and dependencies, exports, and the local launcher. AI transport is tested against a mocked provider; a real AI connection requires your own credential.
+
+## License
+
+[MIT](LICENSE) © 2026 Moustafa Ezzat
